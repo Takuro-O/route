@@ -120,6 +120,7 @@
   .card .head { display: flex; align-items: baseline; gap: 8px; }
   .card .time { font-size: 26px; font-weight: bold; }
   .card .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--sign); color: #fff; }
+  .card .arr { font-size: 13px; color: var(--muted); }
   .card .tag.sub { background: var(--sign-tint); color: var(--sign-dark); }
   .card .tag.warn { background: #fff4d1; color: #7a5a00; }
   .card .tag.ng { background: #fbe4e1; color: var(--over); }
@@ -146,7 +147,6 @@
   .hint { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--sign-tint); font-size: 13px; color: var(--sign-dark); }
   .hint button { margin-left: auto; flex: none; border: 1px solid var(--sign); background: #fff; color: var(--sign-dark); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
   .hint button:hover { background: var(--sign); color: #fff; }
-  .tag.ic { background: #1d5fa8; }
   .panel { margin: 4px 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
   .panel h3 { margin: 0 0 8px; font-size: 14px; }
   .panel p { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
@@ -264,6 +264,10 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} }
 };
 const yen = n => "¥" + n.toLocaleString("ja-JP");
+const fmtArrive = (start, sec) => {
+  const d = new Date(start.getTime() + sec * 1000), next = d.toDateString() !== start.toDateString();
+  return `${next ? "翌" : ""}${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}着`;
+};
 const fmtTime = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -515,8 +519,7 @@ function buildMapsUrl(r) {
   const c = lastCtx, q = new URLSearchParams({ api: "1", travelmode: "driving", dir_action: "navigate" });
   const put = (k, kp, st) => { q.set(k, st.lat !== undefined ? `${st.lat},${st.lng}` : st.text); if (st.placeId) q.set(kp, st.placeId); };
   put("origin", "origin_place_id", c.origin); put("destination", "destination_place_id", c.dest);
-  if (r.ic && r.icPoints) q.set("waypoints", r.icPoints.map(p => `${p.lat},${p.lng}`).join("|"));
-  else if (c.vias.length) {
+  if (c.vias.length) {
     q.set("waypoints", c.vias.map(v => v.lat !== undefined ? `${v.lat},${v.lng}` : v.text).join("|"));
     if (c.vias.every(v => v.placeId)) q.set("waypoint_place_ids", c.vias.map(v => v.placeId).join("|"));
   }
@@ -664,7 +667,8 @@ function render(limit) {
   const maxPrice = Math.max(limit, ...view.filter(r => !r.unknown).map(r => r.price), 1);
   const scale = maxPrice * 1.12;
   let html = `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
-  if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げるか、下の「乗り降りを調整」を試してください。</div>`;
+  if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げてください。</div>`;
+  const startAt = departure();
   const fastest = view.reduce((m, r) => (r.sec < m.sec ? r : m), view[0]);
   view.forEach((r, i) => {
     const cls = r.within ? "within" : r.unknown ? "unk" : "over";
@@ -675,13 +679,13 @@ function render(limit) {
     const fill = r.hasToll && !r.unknown ? Math.min(100, r.price / scale * 100) : 0;
     const hint = upgradeHint(r, best, cheapest);
     html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
-      <div class="head"><span class="time num">${fmtTime(r.sec)}</span>${tag}${ref}${r.ic ? '<span class="tag ic">乗り降り調整</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
-      ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
+      <div class="head"><span class="time num">${fmtTime(r.sec)}</span><span class="arr num">${fmtArrive(startAt, r.sec)}</span>${tag}${ref}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
+      ${r.name ? `<div class="via">${esc(r.name)}経由</div>` : ""}
       <div class="gauge"><div class="gauge-row"><span>高速料金</span><strong class="num">${fee}</strong></div>
         <div class="track" aria-hidden="true"><div class="fill" style="width:${fill}%"></div><div class="limit-tick" style="left:${limit / scale * 100}%" title="上限"></div></div></div>
     </button>${hint ? `<div class="hint" style="margin:6px 0 10px"><span>${hint}</span><button type="button" data-set="${r.price}">上限を変更</button></div>` : ""}</div>`;
   });
-  html += actionsHTML() + chartHTML(limit) + icHTML();
+  html += actionsHTML() + chartHTML(limit);
   $("results").innerHTML = html;
   $("results").querySelectorAll(".card").forEach(c => {
     const i = Number(c.dataset.i);
@@ -694,7 +698,6 @@ function render(limit) {
     const go = () => { selected = Number(p.dataset.i); render(limit); drawMap(false); };
     p.onclick = go; p.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
   });
-  const icb = $("icgo"); if (icb) icb.onclick = optimizeIC;
   const sg = $("sharego"); if (sg) sg.onclick = shareConditions;
 }
 
@@ -729,82 +732,6 @@ function chartHTML(limit) {
       <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">高速料金</text>
     </svg>
     <p>左下ほど安くて速いルートです。破線は他に負けないルートです。</p></div>`;
-}
-
-/* ---------- 高速の乗り降りを調整(実験機能) ---------- */
-const IC_N = 5;
-function icHTML() {
-  if (lastCtx && lastCtx.vias.length) return `<div class="panel"><h3>高速の乗り降りを調整</h3><p>経由地を指定しているときは使えません。経由地を外して検索し直してください。</p></div>`;
-  return `<div class="panel"><h3>高速の乗り降りを調整 <span class="tag ic" style="font-size:11px;color:#fff;padding:1px 7px;border-radius:999px">実験</span></h3>
-    <p>上限を超えるルートでも、乗るICと降りるICを変えると収まることがあります。</p>
-    <button type="button" class="act" id="icgo">組み合わせを探す</button><div id="icmsg" class="foot" style="margin-top:8px"></div></div>`;
-}
-async function pool(tasks, n, tick) {
-  const out = []; let k = 0, done = 0;
-  await Promise.all(Array.from({ length: n }, async () => {
-    while (k < tasks.length) { const i = k++; try { out[i] = await tasks[i](); } catch { out[i] = null; } tick(++done); }
-  }));
-  return out;
-}
-async function findICs(path) {
-  const fr = [0.12, 0.3, 0.5, 0.7, 0.88];
-  const found = await Promise.all(fr.map(async f => {
-    const c = path[Math.floor((path.length - 1) * f)];
-    try {
-      const r = await postJSON("searchtext", { textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
-        locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } });
-      return (await r.json()).places || [];
-    } catch { return []; }
-  }));
-  const map = new Map();
-  found.flat().forEach(p => {
-    const name = p.displayName?.text || "";
-    if (!/(IC|ＩＣ|インターチェンジ|インター)/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車)/i.test(name)) return;
-    map.set(p.id, { id: p.id, name: name.replace(/インターチェンジ/, "IC"), lat: p.location.latitude, lng: p.location.longitude });
-  });
-  const list = [];
-  map.forEach(ic => {
-    let bi = 0, bd = Infinity;
-    path.forEach((pt, i) => { const d = (pt.lat() - ic.lat) ** 2 + ((pt.lng() - ic.lng) * 0.82) ** 2; if (d < bd) { bd = d; bi = i; } });
-    const dist = google.maps.geometry.spherical.computeDistanceBetween(path[bi], new google.maps.LatLng(ic.lat, ic.lng));
-    if (dist < 4000) list.push({ ...ic, idx: bi });
-  });
-  list.sort((a, b) => a.idx - b.idx);
-  if (list.length <= IC_N) return list;
-  return Array.from({ length: IC_N }, (_, k) => list[Math.round(k * (list.length - 1) / (IC_N - 1))]);
-}
-async function optimizeIC() {
-  const target = view[selected]?.hasToll ? view[selected] : view.find(r => r.hasToll && !r.unknown && r.polys.length === 1);
-  const btn = $("icgo"), msg = $("icmsg");
-  if (!target || target.polys.length !== 1) { msg.textContent = "元になる高速ルートがありません。通常のルートを選んでから試してください。"; return; }
-  if (!confirm(`検索を約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回行います。続けますか?`)) return;
-  btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
-  try {
-    const ics = await findICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
-    if (ics.length < 2) { msg.textContent = "ルート沿いにICを2か所以上見つけられませんでした。"; return; }
-    const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
-    const W = ic => llWp(ic.lat, ic.lng), first = rs => (rs && rs[0]) ? parse(rs[0]) : null;
-    const tasks = [], keys = [];
-    ics.forEach((ic, i) => { keys.push(["a", i]); tasks.push(() => callRoutes({ origin: O, destination: W(ic), avoidTolls: true, tolls: false, alts: false }).then(first)); });
-    ics.forEach((ic, j) => { keys.push(["c", j]); tasks.push(() => callRoutes({ origin: W(ic), destination: D, avoidTolls: true, tolls: false, alts: false }).then(first)); });
-    ics.forEach((_, i) => ics.forEach((__, j) => { if (i < j) { keys.push(["b", i, j]); tasks.push(() => callRoutes({ origin: W(ics[i]), destination: W(ics[j]), avoidTolls: false, tolls: true, alts: false }).then(first)); } }));
-    const res = await pool(tasks, 4, d => { msg.textContent = `計算中 ${d} / ${tasks.length}`; });
-    const A = {}, C = {}, B = {};
-    keys.forEach((k, n) => { if (k[0] === "a") A[k[1]] = res[n]; else if (k[0] === "c") C[k[1]] = res[n]; else B[k[1] + "-" + k[2]] = res[n]; });
-    let added = 0; const seen = new Set(raw.map(routeKey));
-    ics.forEach((_, i) => ics.forEach((__, j) => {
-      if (i >= j) return;
-      const a = A[i], b = B[i + "-" + j], c = C[j];
-      if (!a || !b || !c || !b.hasToll || b.unknown || b.base <= 0) return;
-      const item = { sec: a.sec + b.sec + c.sec, dist: a.dist + b.dist + c.dist, base: b.base, unknown: false, hasToll: true, ic: true,
-        icPoints: [ics[i], ics[j]], name: `${ics[i].name}乗り 〜 ${ics[j].name}降り`, polys: [...a.polys, ...b.polys, ...c.polys] };
-      if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
-    }));
-    selected = 0; refilter(true);
-    const m2 = $("icmsg"); if (m2) m2.textContent = added ? `${added}通りを追加しました。` : "有効な組み合わせは見つかりませんでした。";
-  } catch (e) {
-    msg.textContent = "失敗しました。" + e.message;
-  } finally { const b = $("icgo"); if (b) b.disabled = false; }
 }
 
 /* ---------- 地図 ---------- */

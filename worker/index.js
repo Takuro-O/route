@@ -11,11 +11,6 @@ const GOOGLE = {
     mask: null,
     daily: 300,
   },
-  searchtext: {
-    url: "https://places.googleapis.com/v1/places:searchText",
-    mask: "places.id,places.displayName,places.location",
-    daily: 40,
-  },
 };
 const MAX_BODY = 8000;
 
