@@ -171,6 +171,7 @@
     #map { height: 42%; flex: none; }
   }
   @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.fixed{font-weight:700;color:var(--sign)}
 </style>
 </head>
 <body>
@@ -217,23 +218,11 @@
         </div>
 
         <div class="opts">
-          <div class="opt" role="radiogroup" aria-label="車種">
-            <span>車種</span>
-            <div class="seg" id="vehicle">
-              <label><input type="radio" name="veh" value="0.8"><span>軽</span></label>
-              <label><input type="radio" name="veh" value="1" checked><span>普通車</span></label>
-              <label><input type="radio" name="veh" value="1.2"><span>中型</span></label>
-              <label><input type="radio" name="veh" value="1.65"><span>大型</span></label>
-              <label><input type="radio" name="veh" value="2.75"><span>特大</span></label>
-            </div>
-          </div>
-          <div class="opt" role="radiogroup" aria-label="支払い方法">
-            <span>支払い方法</span>
-            <div class="seg" id="etc">
-              <label><input type="radio" name="etc" value="" checked><span>現金</span></label>
-              <label><input type="radio" name="etc" value="JP_ETC"><span>ETC</span></label>
-              <label><input type="radio" name="etc" value="JP_ETC2"><span>ETC2.0</span></label>
-            </div>
+          <div class="opt">
+            <span>条件</span>
+            <b class="fixed">普通車・ETC</b>
+            <input type="radio" name="veh" value="1" checked hidden>
+            <input type="radio" name="etc" value="JP_ETC" checked hidden>
           </div>
           <div class="opt">
             <span>出発</span>
@@ -254,7 +243,7 @@
         <div class="empty">出発地と目的地を入れて検索すると、<br>上限内のルートが時間の短い順に並びます。</div>
       </div>
       <div id="hist"></div>
-      <p class="foot">料金はGoogleによる推定です。割引は概算です。車種は普通車料金に区分比率(軽0.8、中型1.2、大型1.65、特大2.75)を掛けた概算で、実際の料金は各道路会社の案内で確認してください。</p>
+      <p class="foot">料金はGoogleによる推定です。割引は概算です。料金は普通車・ETC利用の想定です。実際の料金は各道路会社の案内で確認してください。</p>
     </div>
   </section>
   <div id="map" role="application" aria-label="地図"></div>
@@ -300,8 +289,6 @@ function setRadio(name, v) { const el = document.querySelector(`input[name=${nam
   try {
     const s = JSON.parse(store.get("toll_settings") || "{}");
     if (s.limit) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); }
-    if (s.veh) setRadio("veh", s.veh);
-    if (s.etc !== undefined) setRadio("etc", s.etc);
   } catch {}
 })();
 
@@ -494,8 +481,6 @@ function applyState(s) {
   viaSlots().forEach(removeVia);
   (s.v || []).slice(0, 3).forEach(v => addVia(v));
   if (s.limit !== undefined && !isNaN(s.limit)) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); syncChips(); }
-  if (s.veh) setRadio("veh", s.veh);
-  if (s.etc !== undefined) setRadio("etc", s.etc);
   if (s.t) { setRadio("when", "later"); $("depart").hidden = false; $("depart").value = s.t; }
   saveSettings();
 }
@@ -751,7 +736,7 @@ function whenHTML(limit) {
   const r = view[selected];
   if (!r || !r.hasToll || r.unknown) return "";
   const etc = radio("etc"), ratio = Number(radio("veh"));
-  if (!etc) return `<div class="panel"><h3>時間帯による料金の目安</h3><p>現金払いは割引の対象外です。支払い方法でETCかETC2.0を選ぶと、深夜や休日の料金を比べられます。</p></div>`;
+  if (!etc) return `<div class="panel"><h3>時間帯による料金の目安</h3><p>この機能はETC利用が前提です。</p></div>`;
   const full = r.base * ratio;
   const rows = [["平日の日中", 0], ["深夜(0〜4時に走行)", 0.3], ["土日の日中", ratio <= 1 ? 0.3 : 0]].map(([label, rate]) => {
     const p = Math.round(full * (1 - rate) / 10) * 10, ok = p <= limit;
