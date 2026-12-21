@@ -296,7 +296,7 @@ function setRadio(name, v) { const el = document.querySelector(`input[name=${nam
 (function restore() {
   try {
     const s = JSON.parse(store.get("toll_settings") || "{}");
-    if (s.limit) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); }
+    if (Number(s.limit) > 0 && Number(s.limit) <= 30000) { s.limit = Number(s.limit); $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); }
   } catch {}
 })();
 
@@ -465,7 +465,7 @@ $("here").onclick = () => {
 $("swap").onclick = () => { const a = getStop("origin"), b = getStop("dest"); setStop("origin", b); setStop("dest", a); };
 
 /* ---------- 検索履歴 ---------- */
-function loadHistory() { try { const a = JSON.parse(store.get("toll_history") || "[]"); return Array.isArray(a) ? a.filter(h => h && h.o && h.d && typeof h.o.text === "string" && typeof h.d.text === "string") : []; } catch { return []; } }
+function loadHistory() { try { const a = JSON.parse(store.get("toll_history") || "[]"); return Array.isArray(a) ? a.filter(h => h && h.o && h.d && typeof h.o.text === "string" && typeof h.d.text === "string").map(h => ({ ...h, v: Array.isArray(h.v) ? h.v.filter(s => s && typeof s.text === "string") : [], limit: Number.isFinite(Number(h.limit)) ? Number(h.limit) : 0 })) : []; } catch { return []; } }
 function pushHistory(ctx) {
   const entry = { o: ctx.origin, d: ctx.dest, v: ctx.vias, limit: Number($("limit").value) || 0 };
   const key = e => [e.o, ...(e.v || []), e.d].map(stopKey).join("|");
