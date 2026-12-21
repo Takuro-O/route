@@ -110,6 +110,14 @@
 
   /* 結果 */
   #results { margin-top: 22px; }
+  .hero { display: block; width: 100%; text-align: left; border: 0; border-radius: var(--radius); background: var(--sign); color: #fff; padding: 14px 16px; margin-bottom: 12px; cursor: pointer; }
+  .hero-label { font-size: 13px; opacity: .9; }
+  .hero-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
+  .hero-time { font-size: 32px; font-weight: bold; line-height: 1.2; }
+  .hero-arr { font-size: 15px; }
+  .hero-fee { margin-left: auto; font-size: 20px; font-weight: bold; }
+  .hero-via { font-size: 13px; margin-top: 4px; opacity: .95; }
+  .hero-note { font-size: 13px; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.35); }
   .summary { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
   .summary b { color: var(--road); }
   .card { position: relative; display: block; width: 100%; text-align: left; border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: var(--radius); background: #fff; padding: 12px 14px 12px 14px; margin-bottom: 10px; cursor: pointer; }
@@ -706,10 +714,24 @@ function render(limit) {
   const cheapest = [...view].filter(r => !r.unknown).sort((a, b) => a.price - b.price)[0];
   const maxPrice = Math.max(limit, ...view.filter(r => !r.unknown).map(r => r.price), 1);
   const scale = maxPrice * 1.12;
-  let html = `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
-  if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げてください。</div>`;
   const startAt = departure();
   const fastest = view.reduce((m, r) => (r.sec < m.sec ? r : m), view[0]);
+  let html = "";
+  if (best) {
+    const free = view.find(r => !r.hasToll), notes = [];
+    if (best === fastest) notes.push("制限なしの最速ルートと同じです。");
+    else {
+      const slow = best.sec - fastest.sec, cut = !fastest.unknown ? fastest.price - best.price : 0;
+      notes.push(`制限なしの最速より${fmtTime(Math.max(slow, 60))}遅いだけで、${cut > 0 ? `料金は${yen(cut)}安くなります。` : "上限内に収まります。"}`);
+    }
+    if (best.hasToll && free && free !== best && free.sec - best.sec >= 60) notes.push(`高速を使わないより${fmtTime(free.sec - best.sec)}速い。`);
+    html += `<button type="button" class="hero" data-hero="${view.indexOf(best)}"><div class="hero-label">${yen(limit)}以内で、一番速いルート</div>
+      <div class="hero-main"><span class="hero-time num">${fmtTime(best.sec)}</span><span class="hero-arr num">${fmtArrive(startAt, best.sec)}</span><span class="hero-fee num">${best.hasToll ? yen(best.price) : "高速なし"}</span></div>
+      ${best.name ? `<div class="hero-via">${esc(best.name)}${best.ic ? "" : "経由"}</div>` : ""}
+      <div class="hero-note">${notes.join(" ")}</div></button>`;
+  }
+  html += `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
+  if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げてください。</div>`;
   view.forEach((r, i) => {
     const cls = r.within ? "within" : r.unknown ? "unk" : "over";
     const tag = r.within ? (r === best ? '<span class="tag">上限内で最速</span>' : '<span class="tag sub">上限内</span>')
@@ -733,6 +755,8 @@ function render(limit) {
     c.onmouseenter = () => { hover = i; drawMap(false, true); };
     c.onmouseleave = () => { hover = -1; drawMap(false, true); };
   });
+  const hb = $("results").querySelector(".hero");
+  if (hb) hb.onclick = () => { selected = Number(hb.dataset.hero); render(limit); drawMap(false); };
   $("results").querySelectorAll("button[data-set]").forEach(b => b.onclick = () => setLimit(b.dataset.set));
   $("results").querySelectorAll(".pt").forEach(p => {
     const go = () => { selected = Number(p.dataset.i); render(limit); drawMap(false); };
