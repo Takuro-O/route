@@ -41,6 +41,7 @@
 
   /* 見出し: 案内標識の板 */
   header.plate { background: var(--sign); color: #fff; padding: 14px 20px; display: flex; align-items: center; gap: 12px; border-bottom: 4px solid var(--caution); }
+  header.plate h1 a { color: inherit; text-decoration: none; }
   header.plate h1 { margin: 0; font-size: 19px; letter-spacing: .04em; }
   header.plate button { margin-left: auto; background: transparent; border: 1px solid rgba(255,255,255,.55); color: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
   header.plate button:hover { background: rgba(255,255,255,.14); }
@@ -183,6 +184,7 @@
   }
   #resultbar { display: none; align-items: center; gap: 10px; background: var(--sign); color: #fff; padding: 10px 14px; border-bottom: 4px solid var(--caution); }
   #resultbar button { flex: none; background: transparent; border: 1px solid rgba(255,255,255,.55); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
+  #resultbar #newbtn2 { margin-left: auto; }
   #resultbar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 </style>
@@ -190,9 +192,10 @@
 <body>
 <div id="app" data-mode="input">
   <section id="panel" aria-label="検索条件と結果">
-    <div id="resultbar"><button type="button" id="backbtn">← 条件を変える</button><span id="routelabel"></span></div>
+    <div id="resultbar"><button type="button" id="backbtn">← 条件を変える</button><span id="routelabel"></span><button type="button" id="newbtn2">新規</button></div>
     <header class="plate">
-      <h1>料金上限ルート</h1>
+      <h1><a href="./" id="homelink" aria-label="トップに戻る">料金上限ルート</a></h1>
+      <button type="button" id="newbtn" title="入力をすべて消して最初から">クリア</button>
     </header>
 
     <div id="scroll">
@@ -610,6 +613,21 @@ function enterResult() {
 }
 $("backbtn").onclick = () => { if (history.state && history.state.m === "result") history.back(); else setMode("input"); };
 addEventListener("popstate", () => { if ($("app").dataset.mode === "result") setMode("input"); });
+function newSearch() {
+  if (searching) return;
+  for (const s of viaSlots()) removeVia(s);
+  setStop("origin", null); setStop("dest", null);
+  raw = []; view = []; selected = 0; icState = { tried: false, msg: "" };
+  $("results").innerHTML = ""; clearMap(); showAlert("");
+  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  setMode("input"); scrollTo(0, 0); $("origin").focus();
+}
+function goTop() {
+  if ($("app").dataset.mode === "result") { if (history.state && history.state.m === "result") history.back(); else setMode("input"); }
+  $("scroll").scrollTop = 0; scrollTo(0, 0);
+}
+$("homelink").onclick = e => { e.preventDefault(); goTop(); };
+$("newbtn").onclick = newSearch; $("newbtn2").onclick = newSearch;
 let searching = false;
 async function search() {
   if (searching) return;
