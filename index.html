@@ -246,7 +246,7 @@
           </div>
         </div>
 
-        <button id="go" type="submit" disabled>ルートを検索</button>
+        <button id="go" type="submit">ルートを検索</button>
       </form>
 
       <div id="alert" role="alert"></div>
@@ -322,32 +322,35 @@ $("limitRange").addEventListener("input", e => setLimit(e.target.value));
 syncChips();
 
 /* ---------- APIキー ---------- */
-function loadMaps(k) {
-  KEY = k;
-  if (window.google && google.maps) { $("go").disabled = false; return; }
-  window.initMap = () => {
-    map = new google.maps.Map($("map"), {
-      center: { lat: 35.68, lng: 139.77 }, zoom: 9,
-      mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
-      styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }, { featureType: "transit.station", stylers: [{ visibility: "off" }] }]
+// 地図は最初の検索のときに読み込む(開くだけでは読み込まない)
+let mapsP = null;
+function ensureMaps() {
+  if (window.google && google.maps && map) return Promise.resolve();
+  if (mapsP) return mapsP;
+  mapsP = (async () => {
+    let k;
+    try { const r = await fetch(`${API}/config`), j = await r.json(); k = j.mapsKey; } catch {}
+    if (!k) throw new Error("サーバーに接続できませんでした。時間をおいて開き直してください。");
+    await new Promise((ok, ng) => {
+      window.initMap = () => {
+        map = new google.maps.Map($("map"), {
+          center: { lat: 35.68, lng: 139.77 }, zoom: 9,
+          mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+          styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }, { featureType: "transit.station", stylers: [{ visibility: "off" }] }]
+        });
+        ok();
+      };
+      const s = document.createElement("script");
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(k)}&libraries=geometry&language=ja&region=JP&callback=initMap`;
+      s.onerror = () => ng(new Error("地図を読み込めませんでした。ネットワークを確認してください。"));
+      document.head.appendChild(s);
     });
-    $("go").disabled = false;
-    if (pendingSearch) { pendingSearch = false; search(); }
-  };
-  const s = document.createElement("script");
-  s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(k)}&libraries=geometry&language=ja&region=JP&callback=initMap`;
-  s.onerror = () => showAlert("地図を読み込めませんでした。ネットワークを確認してください。");
-  document.head.appendChild(s);
+  })();
+  mapsP.catch(() => { mapsP = null; });
+  return mapsP;
 }
 window.gm_authFailure = () => showAlert("地図を表示できません。しばらくしてからもう一度開いてください。");
-(async function boot() {
-  $("go").disabled = true;
-  try {
-    const r = await fetch(`${API}/config`), j = await r.json();
-    if (!j.mapsKey) throw new Error("no key");
-    loadMaps(j.mapsKey);
-  } catch { $("go").disabled = false; showAlert("サーバーに接続できませんでした。時間をおいて開き直してください。"); }
-})();
+
 
 /* ---------- 地点の入力(補完・お気に入り・経由地) ---------- */
 const favs = { load() { try { const a = JSON.parse(store.get("toll_favs") || "[]"); return Array.isArray(a) ? a.filter(f => f && typeof f.text === "string") : []; } catch { return []; } }, save(a) { store.set("toll_favs", JSON.stringify(a)); } };
@@ -639,7 +642,7 @@ async function search() {
   searching = true; $("go").disabled = true; $("go").textContent = "検索中...";
   $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   try {
-    const [a, b] = await Promise.all([computeRoutes(false), computeRoutes(true)]);
+    const [a, b] = await Promise.all([computeRoutes(false), computeRoutes(true), ensureMaps()]);
     const seen = new Set();
     raw = [...a, ...b].map(parse).filter(r => !seen.has(routeKey(r)) && seen.add(routeKey(r)));
     if (!raw.length) throw new Error("ルートが見つかりませんでした。");
@@ -908,6 +911,7 @@ function showAlert(msg, info) {
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 renderHistory(); syncAddVia();
 (function () { const hs = readHash(); if (hs) { applyState(hs); let rl = false; try { rl = performance.getEntriesByType("navigation")[0]?.type === "reload"; } catch {} pendingSearch = !rl; } })();
+if (pendingSearch) { pendingSearch = false; search(); }
 </script>
 </body>
 </html>
