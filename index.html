@@ -891,7 +891,7 @@ async function suggestIC(auto) {
   try {
     const lim = Number($("limit").value) || 0, ratio = Number(radio("veh")) || 1;
     const cand = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
-    if (!cand.length) { icState = { tried: true, msg: "ルート沿いにICを見つけられませんでした。" }; render(lim); return; }
+    if (!cand.length) { icState = { tried: true, msg: "途中で降りられるインターが、ルート沿いに見つかりませんでした。" }; render(lim); return; }
     const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
     const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.elat, ic.elng);
     let quota = false;
@@ -930,7 +930,7 @@ async function suggestIC(auto) {
         icPoint: { lat: x.ic.elat, lng: x.ic.elng }, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
       if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
     });
-    icState = { tried: true, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
+    icState = { tried: true, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "途中で降りて上限内に収まるルートは、ありませんでした。" };
     selected = 0; popNext = true; refilter(true);
   } catch (e) {
     icState = { tried: true, msg: "失敗しました。" + e.message }; render(Number($("limit").value));
