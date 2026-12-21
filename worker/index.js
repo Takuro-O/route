@@ -21,6 +21,18 @@ const GOOGLE = {
 };
 const MAX_BODY = 8000;
 
+// 呼び出し回数の計測(日ごとに1キー。同時アクセスでは数件ずれることがある概算)
+const jstDay = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+async function record(env, path, kind) {
+  try {
+    const k = "s:" + jstDay();
+    const s = JSON.parse((await env.LIMITS.get(k)) || "{}");
+    const e = (s[path] = s[path] || {});
+    e[kind] = (e[kind] || 0) + 1;
+    await env.LIMITS.put(k, JSON.stringify(s), { expirationTtl: 60 * 86400 });
+  } catch {}
+}
+
 function cors(origin) {
   return {
     "Access-Control-Allow-Origin": origin,
@@ -34,7 +46,7 @@ const json = (obj, status, origin) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json", ...(origin ? cors(origin) : {}) } });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: { message: "forbidden" } }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -43,6 +55,16 @@ export default {
 
     if (path === "config" && request.method === "GET") {
       return json({ mapsKey: env.MAPS_BROWSER_KEY || "" }, 200, origin);
+    }
+
+    if (path === "stats" && request.method === "GET") {
+      const n = Math.min(30, Math.max(1, Number(new URL(request.url).searchParams.get("days")) || 7)), out = {};
+      for (let i = 0; i < n; i++) {
+        const d = new Date(Date.now() + 9 * 3600e3 - i * 86400e3).toISOString().slice(0, 10);
+        const v = await env.LIMITS.get("s:" + d);
+        if (v) out[d] = JSON.parse(v);
+      }
+      return json(out, 200, origin);
     }
 
     const target = GOOGLE[path];
@@ -62,21 +84,22 @@ export default {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${path}|${path === "routes" ? slot : ""}|${norm}`));
       cacheKey = "c:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
       const hit = await env.LIMITS.get(cacheKey);
-      if (hit) return new Response(hit, { status: 200, headers: { "Content-Type": "application/json", "X-Cache": "HIT", ...cors(origin) } });
+      if (hit) { ctx.waitUntil(record(env, path, "hit")); return new Response(hit, { status: 200, headers: { "Content-Type": "application/json", "X-Cache": "HIT", ...cors(origin) } }); }
     }
 
     // 1人(IP)あたり・1日あたりの回数制限(日本時間の日付で区切る)
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const day = jstDay();
     const k = `${path}:${day}:${ip}`;
     const used = Number(await env.LIMITS.get(k)) || 0;
-    if (used >= target.daily) return json({ error: { message: "daily limit", code: 429 } }, 429, origin);
+    if (used >= target.daily) { ctx.waitUntil(record(env, path, "limited")); return json({ error: { message: "daily limit", code: 429 } }, 429, origin); }
     await env.LIMITS.put(k, String(used + 1), { expirationTtl: 172800 });
 
     const headers = { "Content-Type": "application/json", "X-Goog-Api-Key": env.GOOGLE_API_KEY };
     if (target.mask) headers["X-Goog-FieldMask"] = target.mask;
     const res = await fetch(target.url, { method: "POST", headers, body: text });
     const out = await res.text();
+    ctx.waitUntil(record(env, path, res.ok ? "miss" : "err" + res.status));
     if (cacheKey && res.ok && out.length < 20e6) await env.LIMITS.put(cacheKey, out, { expirationTtl: target.cache });
     return new Response(out, { status: res.status, headers: { "Content-Type": "application/json", "X-Cache": "MISS", ...cors(origin) } });
   },
