@@ -205,7 +205,26 @@
     .hist summary { min-height: 40px; display: flex; align-items: center; padding: 0; }
     header.plate button, #resultbar button { min-height: 38px; padding: 6px 12px; }
   }
-  @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+  /* 検索中の演出 */
+  .loading { padding: 18px 4px 8px; text-align: center; }
+  .road { position: relative; height: 34px; overflow: hidden; border-bottom: 3px solid #c9d1ce; }
+  .road::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: repeating-linear-gradient(90deg, var(--caution) 0 14px, transparent 14px 28px); animation: roll .7s linear infinite; }
+  .car { position: absolute; bottom: 3px; left: 0; animation: drive 2.6s linear infinite, bump .35s ease-in-out infinite alternate; }
+  .load-msg { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  @keyframes drive { from { transform: translateX(-60px); } to { transform: translateX(var(--w, 300px)); } }
+  @keyframes bump { to { margin-bottom: 2px; } }
+  @keyframes roll { to { background-position: -28px 0; } }
+  /* 結果の出方・押したときの反応 */
+  .pop .hero, .pop .cardwrap { animation: pop .38s cubic-bezier(.2, 1.4, .4, 1) both; animation-delay: var(--d, 0ms); }
+  .pop .fill { transform-origin: left; animation: grow .6s ease-out both; animation-delay: var(--d, 0ms); }
+  @keyframes pop { from { transform: scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes grow { from { transform: scaleX(0); } }
+  .card, .hero, #go, .chip, .histitem { transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+  .card:active, .hero:active, #go:active:not(:disabled), .chip:active, .histitem:active { transform: scale(.98); }
+  @media (prefers-reduced-motion: reduce) {
+    .skel, .car, .road::after, .pop .hero, .pop .cardwrap, .pop .fill { animation: none !important; }
+    .card, .hero, #go, .chip, .histitem { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -223,7 +242,7 @@
           <div class="stop">
             <i class="dot" aria-hidden="true"></i>
             <div class="field">
-              <input id="origin" type="text" placeholder="出発地" aria-label="出発地" role="combobox" aria-expanded="false" aria-controls="sug-origin">
+              <input id="origin" type="text" placeholder="どこから出発?" aria-label="出発地" role="combobox" aria-expanded="false" aria-controls="sug-origin">
               <button type="button" class="ico" id="star-origin" aria-label="お気に入りに追加" title="お気に入りに追加">☆</button>
               <button type="button" class="ico b" id="here" title="現在地を使う" aria-label="現在地を出発地にする">◎</button>
               <ul class="sug" id="sug-origin" role="listbox" hidden></ul>
@@ -234,7 +253,7 @@
           <div class="stop last">
             <i class="dot end" aria-hidden="true"></i>
             <div class="field">
-              <input id="dest" type="text" placeholder="目的地" aria-label="目的地" role="combobox" aria-expanded="false" aria-controls="sug-dest">
+              <input id="dest" type="text" placeholder="どこへ行く?" aria-label="目的地" role="combobox" aria-expanded="false" aria-controls="sug-dest">
               <button type="button" class="ico" id="star-dest" aria-label="お気に入りに追加" title="お気に入りに追加">☆</button>
               <ul class="sug" id="sug-dest" role="listbox" hidden></ul>
             </div>
@@ -245,7 +264,7 @@
 
         <div class="limit">
           <div class="limit-top">
-            <label for="limit">高速料金の上限</label>
+            <label for="limit">高速代は、いくらまで?</label>
             <div class="limit-val"><input id="limit" class="num" type="number" inputmode="numeric" min="0" max="30000" step="100" value="2000"><span>円</span></div>
           </div>
           <input id="limitRange" type="range" min="0" max="10000" step="100" value="2000" aria-label="高速料金の上限をスライダーで調整">
@@ -265,7 +284,7 @@
           </div>
         </div>
 
-        <button id="go" type="submit">ルートを検索</button>
+        <button id="go" type="submit">ルートを探す</button>
       </form>
 
       <div id="alert" role="alert"></div>
@@ -499,7 +518,7 @@ function renderHistory() {
       { o: "東京駅", d: "箱根湯本駅", limit: 2000 },
       { o: "東京駅", d: "河口湖駅", limit: 2000 },
     ];
-    box.innerHTML = `<div class="examples"><div class="ex-title">例で試す(ワンタップで検索します)</div>` +
+    box.innerHTML = `<div class="examples"><div class="ex-title">まずはお試し(タップするとすぐ探します)</div>` +
       ex.map((e, i) => `<button type="button" class="histitem" data-e="${i}"><span>${esc(e.o)} → ${esc(e.d)}</span><small class="num">上限 ${yen(e.limit)}</small></button>`).join("") + `</div>`;
     box.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { const e = ex[Number(b.dataset.e)]; applyState({ o: { text: e.o }, d: { text: e.d }, limit: e.limit }); search(); });
     return;
@@ -668,14 +687,14 @@ async function search() {
   if (!$("origin").value.trim() || !$("dest").value.trim()) return showAlert("出発地と目的地を入力してください。", true);
   lastCtx = { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
   icState = { tried: false, msg: "" };
-  searching = true; $("go").disabled = true; $("go").textContent = "検索中...";
-  $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  searching = true; $("go").disabled = true; $("go").textContent = "探し中…";
+  $("results").classList.remove("pop"); $("results").innerHTML = loadingHTML();
   try {
     const [a, b] = await Promise.all([computeRoutes(false), computeRoutes(true), ensureMaps()]);
     const seen = new Set();
     raw = [...a, ...b].map(parse).filter(r => !seen.has(routeKey(r)) && seen.add(routeKey(r)));
     if (!raw.length) throw new Error("ルートが見つかりませんでした。");
-    selected = 0; enterResult(); refilter(true);
+    selected = 0; enterResult(); popNext = true; refilter(true);
     pushHistory(lastCtx);
     try { history.replaceState(history.state, "", "#" + buildHash()); } catch {}
     // 最速ルートが上限を超えるときは、途中で降りるルートを続けて自動で探す
@@ -691,7 +710,7 @@ async function search() {
     if (e.status === 400) m = "出発地か目的地を特定できませんでした。候補から選び直してください。";
     if (e.message.includes("ルートが見つかりません")) m = "車で行けるルートが見つかりませんでした。地点を変えて試してください。";
     showAlert(m);
-  } finally { searching = false; $("go").disabled = false; $("go").textContent = "ルートを検索"; }
+  } finally { searching = false; $("go").disabled = false; $("go").textContent = "ルートを探す"; }
 }
 
 /* 上限・車種・割引の変更は再取得せず手元で並べ替える */
@@ -738,12 +757,12 @@ function render(limit) {
       notes.push(`制限なしの最速より${fmtTime(Math.max(slow, 60))}遅${slow < 900 ? "いだけで" : "くなりますが"}、${cut > 0 ? `料金は${yen(cut)}安くなります。` : "上限内に収まります。"}`);
     }
     if (best.hasToll && free && free !== best && free.sec - best.sec >= 60) notes.push(`高速を使わないより${fmtTime(free.sec - best.sec)}速い。`);
-    html += `<button type="button" class="hero" data-hero="${view.indexOf(best)}"><div class="hero-label">${yen(limit)}以内で、一番速いルート</div>
+    html += `<button type="button" class="hero" data-hero="${view.indexOf(best)}"><div class="hero-label">${yen(limit)}以内なら、これが一番速い!</div>
       <div class="hero-main"><span class="hero-time num">${fmtTime(best.sec)}</span><span class="hero-arr num">${fmtArrive(startAt, best.sec)}</span><span class="hero-fee num">${best.hasToll ? yen(best.price) : "高速なし"}</span></div>
       ${best.name ? `<div class="hero-via">${esc(best.name)}${best.ic ? "" : "経由"}</div>` : ""}
       <div class="hero-note">${notes.join(" ")}</div></button>`;
   }
-  html += `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
+  html += `<div class="summary"><b class="num">${yen(limit)}</b> 以内のルート: <b>${n}本</b>(全${view.length}本中)</div>`;
   if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げてください。</div>`;
   view.forEach((r, i) => {
     const cls = r.within ? "within" : r.unknown ? "unk" : "over";
@@ -753,7 +772,7 @@ function render(limit) {
     const fee = !r.hasToll ? "高速を使わない" : r.unknown ? "料金を取得できません" : yen(r.price);
     const fill = r.hasToll && !r.unknown ? Math.min(100, r.price / scale * 100) : 0;
     const hint = upgradeHint(r, best, cheapest);
-    html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
+    html += `<div class="cardwrap" style="--d:${80 + i * 60}ms"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
       <div class="head"><span class="time num">${fmtTime(r.sec)}</span><span class="arr num">${fmtArrive(startAt, r.sec)}</span>${tag}${ref}${r.ic ? '<span class="tag ic">途中で降りる</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
       ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
       <div class="gauge"><div class="gauge-row"><span>高速料金</span><strong class="num">${fee}</strong></div>
@@ -761,6 +780,7 @@ function render(limit) {
     </button>${hint ? `<div class="hint" style="margin:6px 0 10px"><span>${hint}</span><button type="button" data-set="${r.price}">上限を変更</button></div>` : ""}</div>`;
   });
   html += actionsHTML() + chartHTML(limit) + icHTML();
+  $("results").classList.toggle("pop", popNext); popNext = false;
   $("results").innerHTML = html;
   $("results").querySelectorAll(".card").forEach(c => {
     const i = Number(c.dataset.i);
@@ -814,10 +834,18 @@ function chartHTML(limit) {
 
 /* ---------- 高速を途中まで使う(途中で降りる) ---------- */
 let icState = { tried: false, msg: "" };
+const LOAD_MSGS = ["ルートを探しています", "高速の使いどころを考え中", "料金をそろばんで計算中", "降りるインターを選んでいます", "もう少しで出発です"];
+let loadIdx = 0;
+function carSVG() { return `<svg class="car" viewBox="0 0 48 24" width="48" height="24" aria-hidden="true"><path d="M3 17v-5l6-1 4-6h17l6 6 9 1v5z" fill="#0b6b4f"/><path d="M15 7h7v4H11zM25 7h5l3.5 4H25z" fill="#fff" opacity=".9"/><circle cx="14" cy="18" r="4" fill="#1e2a2d"/><circle cx="38" cy="18" r="4" fill="#1e2a2d"/><circle cx="14" cy="18" r="1.6" fill="#fff"/><circle cx="38" cy="18" r="1.6" fill="#fff"/></svg>`; }
+function loadingHTML() { return `<div class="loading" role="status"><div class="road">${carSVG()}</div><p class="load-msg">${LOAD_MSGS[loadIdx % LOAD_MSGS.length]}…</p></div>`; }
+setInterval(() => { document.querySelectorAll(".load-msg").forEach(e => { e.textContent = LOAD_MSGS[(++loadIdx) % LOAD_MSGS.length] + "…"; }); }, 2200);
+function setRoadWidth() { document.querySelectorAll(".road").forEach(r => r.style.setProperty("--w", r.clientWidth + "px")); }
+new MutationObserver(setRoadWidth).observe(document.body, { childList: true, subtree: true });
+let popNext = false;
 function icHTML() {
   if (!lastCtx || lastCtx.vias.length || !view.length) return "";
   const full = view.filter(r => r.hasToll && !r.unknown && !r.ic).sort((a, b) => a.sec - b.sec)[0];
-  if (icState.running) return `<div class="panel"><h3>途中で降りるルート</h3><p>上限内で、高速を途中まで使うルートを探しています...</p></div>`;
+  if (icState.running) return `<div class="panel"><h3>途中で降りるルート</h3><p>上限内で、高速を途中まで使うルートを探しています</p><div class="road">${carSVG()}</div><p class="load-msg">降りるインターを選んでいます…</p></div>`;
   if (icState.tried) return icState.msg ? `<div class="panel"><p>${esc(icState.msg)}</p></div>` : "";
   if (!full || full.within) return "";
   return `<div class="panel"><h3>途中で降りるルート</h3>
@@ -903,7 +931,7 @@ async function suggestIC(auto) {
       if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
     });
     icState = { tried: true, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
-    selected = 0; refilter(true);
+    selected = 0; popNext = true; refilter(true);
   } catch (e) {
     icState = { tried: true, msg: "失敗しました。" + e.message }; render(Number($("limit").value));
   }
