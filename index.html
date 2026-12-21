@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>料金上限ルート</title>
+<title>さいふにやさしいルート検索</title>
 <meta name="theme-color" content="#0b6b4f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="料金上限ルート">
+<meta name="apple-mobile-web-app-title" content="さいふにやさしいルート検索">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -204,7 +204,7 @@
   <section id="panel" aria-label="検索条件と結果">
     <div id="resultbar"><button type="button" id="backbtn">← 条件を変える</button><span id="routelabel"></span><button type="button" id="newbtn2">新規</button></div>
     <header class="plate">
-      <h1><a href="./" id="homelink" aria-label="トップに戻る">料金上限ルート</a></h1>
+      <h1><a href="./" id="homelink" aria-label="トップに戻る">さいふにやさしいルート検索</a></h1>
       <button type="button" id="newbtn" title="入力をすべて消して最初から">クリア</button>
     </header>
 
@@ -525,7 +525,7 @@ function readHash() {
 async function shareConditions() {
   const hash = buildHash(), url = location.href.split("#")[0] + "#" + hash;
   try { history.replaceState(history.state, "", "#" + hash); } catch {}
-  try { if (navigator.share) { await navigator.share({ title: "料金上限ルート", url }); return; } } catch (e) { if (e.name === "AbortError") return; }
+  try { if (navigator.share) { await navigator.share({ title: "さいふにやさしいルート検索", url }); return; } } catch (e) { if (e.name === "AbortError") return; }
   const btn = $("sharego");
   try { await navigator.clipboard.writeText(url); if (btn) btn.textContent = "URLをコピーしました"; }
   catch { prompt("このURLをコピーしてください", url); }

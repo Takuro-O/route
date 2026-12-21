@@ -1,4 +1,4 @@
-// 料金上限ルート用の中継Worker。GoogleのAPIキーはここ(Secret)にだけ置く。
+// さいふにやさしいルート検索用の中継Worker。GoogleのAPIキーはここ(Secret)にだけ置く。
 const ALLOWED_ORIGINS = ["https://takuro-o.github.io"];
 const GOOGLE = {
   routes: {
