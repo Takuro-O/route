@@ -750,35 +750,48 @@ function icHTML() {
     <p>上限内で、高速を途中まで使うルートを探します。</p>
     <button type="button" class="act" id="icgo">探す</button><div id="icmsg" class="foot" style="margin-top:8px"></div></div>`;
 }
-async function findExitICs(path) {
-  const found = await Promise.all([0.3, 0.5, 0.7].map(async f => {
-    const c = path[Math.floor((path.length - 1) * f)];
-    try {
-      const r = await postJSON("searchtext", { textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
-        locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } });
-      const places = (await r.json()).places || [];
-      let best = null;
-      places.forEach(p => {
-        const name = p.displayName?.text || "";
-        if (!/(IC|ＩＣ|インターチェンジ|インター)(\s*[（(][^）)]*[）)])?$/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車|店|ホテル|駅)/i.test(name)) return;
-        const ll = new google.maps.LatLng(p.location.latitude, p.location.longitude);
-        const d = Math.min(...path.filter((_, i) => i % 5 === 0).map(pt => google.maps.geometry.spherical.computeDistanceBetween(pt, ll)));
-        if (d < 3000 && (!best || d < best.d)) best = { d, name: name.replace(/インターチェンジ/, "IC"), lat: p.location.latitude, lng: p.location.longitude };
-      });
-      return best;
-    } catch { return null; }
-  }));
-  const seen = new Set();
-  return found.filter(x => x && !seen.has(x.name) && seen.add(x.name));
+let icDB = null;
+async function loadICs() {
+  if (!icDB) { const r = await fetch("ic.json"); if (!r.ok) throw new Error("ICデータを読み込めません"); icDB = await r.json(); }
+  return icDB;
+}
+// ルート沿い(約1.5km以内)のICから、料金上限に近づきそうな位置のものを選ぶ。出典: 国土数値情報(高速道路時系列データ)
+async function findExitICs(path, frac) {
+  const db = await loadICs();
+  const lat0 = path[0].lat() * Math.PI / 180, kx = 111320 * Math.cos(lat0), ky = 110574;
+  const P = path.map(p => [p.lng() * kx, p.lat() * ky]);
+  const cum = [0];
+  for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const total = cum[cum.length - 1] || 1;
+  const cand = [];
+  for (const [name, lat, lng] of db) {
+    const x = lng * kx, y = lat * ky;
+    let bd = 1e9, bi = 0;
+    for (let i = 0; i < P.length; i++) { const d = Math.abs(P[i][0] - x) + Math.abs(P[i][1] - y); if (d < bd) { bd = d; bi = i; } }
+    if (bd > 2200) continue;
+    const real = Math.hypot(P[bi][0] - x, P[bi][1] - y);
+    if (real > 1500) continue;
+    const f = cum[bi] / total;
+    if (f < 0.08 || f > 0.95) continue;
+    cand.push({ name, lat, lng, f, d: real });
+  }
+  const used = new Set(), out = [];
+  [frac - 0.14, frac - 0.07, frac - 0.015].forEach(t => {
+    let best = null;
+    cand.forEach(c => { if (!used.has(c.name) && (!best || Math.abs(c.f - t) < Math.abs(best.f - t))) best = c; });
+    if (best) { used.add(best.name); out.push(best); }
+  });
+  return out;
 }
 async function suggestIC() {
   const target = view.filter(r => r.hasToll && !r.unknown && !r.ic && r.polys.length === 1).sort((a, b) => a.sec - b.sec)[0];
   const btn = $("icgo"), msg = $("icmsg");
   if (!target) return;
-  if (!confirm(`検索を約${IC_N * 3}回行います。続けますか?`)) return;
+  if (!confirm(`検索を約${IC_N * 2 + 0}回行います。続けますか?`)) return;
   btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
   try {
-    const ics = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
+    const lim = Number($("limit").value) || 0;
+    const ics = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]), Math.min(1, Math.max(0.1, lim / Math.max(target.price, 1))));
     if (!ics.length) { icState = { tried: true, msg: "ルート沿いにICを見つけられませんでした。" }; render(Number($("limit").value)); return; }
     const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
     const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.lat, ic.lng);
