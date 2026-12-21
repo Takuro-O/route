@@ -61,6 +61,7 @@
   #addvia { margin: -2px 0 0 32px; }
   #hist { margin-top: 18px; }
   .hist summary { cursor: pointer; font-weight: bold; font-size: 14px; padding: 6px 0; }
+  .ex-title { font-weight: bold; font-size: 14px; padding: 6px 0 0; }
   .histitem { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 6px; cursor: pointer; font-size: 13px; }
   .histitem:hover { border-color: var(--sign); }
   .histitem small { color: var(--muted); flex: none; }
@@ -492,7 +493,17 @@ function pushHistory(ctx) {
 }
 function renderHistory() {
   const box = $("hist"), list = loadHistory();
-  if (!list.length) { box.innerHTML = ""; return; }
+  if (!list.length) {
+    const ex = [
+      { o: "名古屋駅", d: "大阪駅", limit: 2300 },
+      { o: "東京駅", d: "箱根湯本駅", limit: 2000 },
+      { o: "東京駅", d: "河口湖駅", limit: 2000 },
+    ];
+    box.innerHTML = `<div class="examples"><div class="ex-title">例で試す(ワンタップで検索します)</div>` +
+      ex.map((e, i) => `<button type="button" class="histitem" data-e="${i}"><span>${esc(e.o)} → ${esc(e.d)}</span><small class="num">上限 ${yen(e.limit)}</small></button>`).join("") + `</div>`;
+    box.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { const e = ex[Number(b.dataset.e)]; applyState({ o: { text: e.o }, d: { text: e.d }, limit: e.limit }); search(); });
+    return;
+  }
   box.innerHTML = `<details class="hist"${raw.length ? "" : " open"}><summary>最近の検索(${list.length})</summary>` +
     list.map((h, i) => `<button type="button" class="histitem" data-i="${i}"><span>${esc([h.o, ...(h.v || []), h.d].map(s => s.text).join(" → "))}</span><small class="num">上限 ${yen(h.limit)}</small></button>`).join("") +
     `<button type="button" class="linkbtn" id="histclear">履歴を消す</button></details>`;
