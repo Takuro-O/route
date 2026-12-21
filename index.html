@@ -899,7 +899,7 @@ function showAlert(msg, info) {
 
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 renderHistory(); syncAddVia();
-(function () { const hs = readHash(); if (hs) { applyState(hs); pendingSearch = true; } })();
+(function () { const hs = readHash(); if (hs) { applyState(hs); let rl = false; try { rl = performance.getEntriesByType("navigation")[0]?.type === "reload"; } catch {} pendingSearch = !rl; } })();
 </script>
 </body>
 </html>
