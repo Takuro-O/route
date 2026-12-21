@@ -667,6 +667,8 @@ async function search() {
     selected = 0; enterResult(); refilter(true);
     pushHistory(lastCtx);
     try { history.replaceState(history.state, "", "#" + buildHash()); } catch {}
+    // 最速ルートが上限を超えるときは、途中で降りるルートを続けて自動で探す
+    if (!lastCtx.vias.length && !icState.tried && view.some(r => r.hasToll && !r.unknown && !r.ic && !r.within) && !view.some(r => r.hasToll && !r.unknown && !r.ic && r.within && r.sec <= Math.min(...view.filter(x => !x.unknown).map(x => x.sec)))) setTimeout(() => suggestIC(true), 0);
   } catch (e) {
     raw = []; view = []; $("results").innerHTML = "";
     clearMap();
@@ -762,7 +764,7 @@ function render(limit) {
     const go = () => { selected = Number(p.dataset.i); render(limit); drawMap(false); };
     p.onclick = go; p.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
   });
-  const icb = $("icgo"); if (icb) icb.onclick = suggestIC;
+  const icb = $("icgo"); if (icb) icb.onclick = () => suggestIC(false);
   const sg = $("sharego"); if (sg) sg.onclick = shareConditions;
 }
 
@@ -804,6 +806,7 @@ let icState = { tried: false, msg: "" };
 function icHTML() {
   if (!lastCtx || lastCtx.vias.length || !view.length) return "";
   const full = view.filter(r => r.hasToll && !r.unknown && !r.ic).sort((a, b) => a.sec - b.sec)[0];
+  if (icState.running) return `<div class="panel"><h3>途中で降りるルート</h3><p>上限内で、高速を途中まで使うルートを探しています...</p></div>`;
   if (icState.tried) return icState.msg ? `<div class="panel"><p>${esc(icState.msg)}</p></div>` : "";
   if (!full || full.within) return "";
   return `<div class="panel"><h3>途中で降りるルート</h3>
@@ -839,14 +842,13 @@ async function findExitICs(path) {
   }
   return cand;
 }
-async function suggestIC() {
+async function suggestIC(auto) {
   const target = view.filter(r => r.hasToll && !r.unknown && !r.ic && r.polys.length === 1).sort((a, b) => a.sec - b.sec)[0];
-  const btn = $("icgo"), msg = $("icmsg");
   if (!target) return;
   const left = await quotaLeft();
-  if (left !== null && left < 6) { icState = { tried: true, msg: "今日の残り回数が少ないため、今は探せません。明日また試してください。" }; render(Number($("limit").value)); return; }
-  if (!confirm("検索を約5回行います" + (left !== null ? `(今日の残り: 約${left}回)` : "") + "。続けますか?")) return;
-  btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
+  if (left !== null && left < 6) { icState = { tried: true, msg: "今日の残り回数が少ないため、途中で降りるルートは探せませんでした。明日また試してください。" }; render(Number($("limit").value)); return; }
+  if (!auto && !confirm("検索を約4回行います" + (left !== null ? `(今日の残り: 約${left}回)` : "") + "。続けますか?")) return;
+  icState = { tried: false, running: true, msg: "" }; render(Number($("limit").value));
   try {
     const lim = Number($("limit").value) || 0, ratio = Number(radio("veh")) || 1;
     const cand = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
@@ -872,7 +874,7 @@ async function suggestIC() {
       ord.forEach((x, i) => { if (i > lo && i < hi && (mid < 0 || Math.abs(x.f - fs) < Math.abs(ord[mid].f - fs))) mid = i; });
       n++;
       const r = await leg1(mid);
-      if (r && r.price <= lim) { lo = mid; loPt = { f: ord[mid].f, p: r.price }; }
+      if (r && r.price <= lim) { lo = mid; loPt = { f: ord[mid].f, p: r.price }; if (lim - r.price <= 200) break; } // 上限まで200円以内なら十分近いので打ち切る
       else { hi = mid; if (r) hiPt = { f: ord[mid].f, p: r.price }; else hiPt = { f: ord[mid].f, p: hiPt.p }; }
     }
     for (const i of [lo, hi]) {
