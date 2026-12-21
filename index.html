@@ -760,7 +760,7 @@ async function findExitICs(path) {
       let best = null;
       places.forEach(p => {
         const name = p.displayName?.text || "";
-        if (!/(IC|ＩＣ|インターチェンジ|インター)/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車)/i.test(name)) return;
+        if (!/(IC|ＩＣ|インターチェンジ|インター)(\s*[（(][^）)]*[）)])?$/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車|店|ホテル|駅)/i.test(name)) return;
         const ll = new google.maps.LatLng(p.location.latitude, p.location.longitude);
         const d = Math.min(...path.filter((_, i) => i % 5 === 0).map(pt => google.maps.geometry.spherical.computeDistanceBetween(pt, ll)));
         if (d < 3000 && (!best || d < best.d)) best = { d, name: name.replace(/インターチェンジ/, "IC"), lat: p.location.latitude, lng: p.location.longitude };
