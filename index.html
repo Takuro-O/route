@@ -120,6 +120,7 @@
   .card .head { display: flex; align-items: baseline; gap: 8px; }
   .card .time { font-size: 26px; font-weight: bold; }
   .card .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--sign); color: #fff; }
+  .card .tag.ic { background: #1d5fa8; }
   .card .arr { font-size: 13px; color: var(--muted); }
   .card .tag.sub { background: var(--sign-tint); color: var(--sign-dark); }
   .card .tag.warn { background: #fff4d1; color: #7a5a00; }
@@ -519,7 +520,8 @@ function buildMapsUrl(r) {
   const c = lastCtx, q = new URLSearchParams({ api: "1", travelmode: "driving", dir_action: "navigate" });
   const put = (k, kp, st) => { q.set(k, st.lat !== undefined ? `${st.lat},${st.lng}` : st.text); if (st.placeId) q.set(kp, st.placeId); };
   put("origin", "origin_place_id", c.origin); put("destination", "destination_place_id", c.dest);
-  if (c.vias.length) {
+  if (r.ic && r.icPoint) q.set("waypoints", `${r.icPoint.lat},${r.icPoint.lng}`);
+  else if (c.vias.length) {
     q.set("waypoints", c.vias.map(v => v.lat !== undefined ? `${v.lat},${v.lng}` : v.text).join("|"));
     if (c.vias.every(v => v.placeId)) q.set("waypoint_place_ids", c.vias.map(v => v.placeId).join("|"));
   }
@@ -614,6 +616,7 @@ async function search() {
   showAlert("");
   if (!$("origin").value.trim() || !$("dest").value.trim()) return showAlert("出発地と目的地を入力してください。", true);
   lastCtx = { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
+  icState = { tried: false, msg: "" };
   searching = true; $("go").disabled = true; $("go").textContent = "検索中...";
   $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   try {
@@ -679,13 +682,13 @@ function render(limit) {
     const fill = r.hasToll && !r.unknown ? Math.min(100, r.price / scale * 100) : 0;
     const hint = upgradeHint(r, best, cheapest);
     html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
-      <div class="head"><span class="time num">${fmtTime(r.sec)}</span><span class="arr num">${fmtArrive(startAt, r.sec)}</span>${tag}${ref}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
-      ${r.name ? `<div class="via">${esc(r.name)}経由</div>` : ""}
+      <div class="head"><span class="time num">${fmtTime(r.sec)}</span><span class="arr num">${fmtArrive(startAt, r.sec)}</span>${tag}${ref}${r.ic ? '<span class="tag ic">途中で降りる</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
+      ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
       <div class="gauge"><div class="gauge-row"><span>高速料金</span><strong class="num">${fee}</strong></div>
         <div class="track" aria-hidden="true"><div class="fill" style="width:${fill}%"></div><div class="limit-tick" style="left:${limit / scale * 100}%" title="上限"></div></div></div>
     </button>${hint ? `<div class="hint" style="margin:6px 0 10px"><span>${hint}</span><button type="button" data-set="${r.price}">上限を変更</button></div>` : ""}</div>`;
   });
-  html += actionsHTML() + chartHTML(limit);
+  html += actionsHTML() + chartHTML(limit) + icHTML();
   $("results").innerHTML = html;
   $("results").querySelectorAll(".card").forEach(c => {
     const i = Number(c.dataset.i);
@@ -698,6 +701,7 @@ function render(limit) {
     const go = () => { selected = Number(p.dataset.i); render(limit); drawMap(false); };
     p.onclick = go; p.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
   });
+  const icb = $("icgo"); if (icb) icb.onclick = suggestIC;
   const sg = $("sharego"); if (sg) sg.onclick = shareConditions;
 }
 
@@ -732,6 +736,72 @@ function chartHTML(limit) {
       <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">高速料金</text>
     </svg>
     <p>左下ほど安くて速いルートです。破線は他に負けないルートです。</p></div>`;
+}
+
+/* ---------- 高速を途中まで使う(途中で降りる) ---------- */
+let icState = { tried: false, msg: "" };
+const IC_N = 3;
+function icHTML() {
+  if (!lastCtx || lastCtx.vias.length || !view.length) return "";
+  const full = view.filter(r => r.hasToll && !r.unknown && !r.ic).sort((a, b) => a.sec - b.sec)[0];
+  if (icState.tried) return icState.msg ? `<div class="panel"><p>${esc(icState.msg)}</p></div>` : "";
+  if (!full || full.within) return "";
+  return `<div class="panel"><h3>途中で降りるルート</h3>
+    <p>上限内で、高速を途中まで使うルートを探します。</p>
+    <button type="button" class="act" id="icgo">探す</button><div id="icmsg" class="foot" style="margin-top:8px"></div></div>`;
+}
+async function findExitICs(path) {
+  const found = await Promise.all([0.3, 0.5, 0.7].map(async f => {
+    const c = path[Math.floor((path.length - 1) * f)];
+    try {
+      const r = await postJSON("searchtext", { textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
+        locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } });
+      const places = (await r.json()).places || [];
+      let best = null;
+      places.forEach(p => {
+        const name = p.displayName?.text || "";
+        if (!/(IC|ＩＣ|インターチェンジ|インター)/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車)/i.test(name)) return;
+        const ll = new google.maps.LatLng(p.location.latitude, p.location.longitude);
+        const d = Math.min(...path.filter((_, i) => i % 5 === 0).map(pt => google.maps.geometry.spherical.computeDistanceBetween(pt, ll)));
+        if (d < 3000 && (!best || d < best.d)) best = { d, name: name.replace(/インターチェンジ/, "IC"), lat: p.location.latitude, lng: p.location.longitude };
+      });
+      return best;
+    } catch { return null; }
+  }));
+  const seen = new Set();
+  return found.filter(x => x && !seen.has(x.name) && seen.add(x.name));
+}
+async function suggestIC() {
+  const target = view.filter(r => r.hasToll && !r.unknown && !r.ic && r.polys.length === 1).sort((a, b) => a.sec - b.sec)[0];
+  const btn = $("icgo"), msg = $("icmsg");
+  if (!target) return;
+  if (!confirm(`検索を約${IC_N * 3}回行います。続けますか?`)) return;
+  btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
+  try {
+    const ics = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
+    if (!ics.length) { icState = { tried: true, msg: "ルート沿いにICを見つけられませんでした。" }; render(Number($("limit").value)); return; }
+    const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
+    const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.lat, ic.lng);
+    const res = await Promise.all(ics.map(async ic => {
+      try {
+        const [a, b] = await Promise.all([
+          callRoutes({ origin: O, destination: W(ic), avoidTolls: false, alts: false }).then(first),
+          callRoutes({ origin: W(ic), destination: D, avoidTolls: true, tolls: false, alts: false }).then(first)]);
+        return a && b ? { ic, a, b } : null;
+      } catch { return null; }
+    }));
+    let added = 0; const seen = new Set(raw.map(routeKey));
+    res.forEach(x => {
+      if (!x || !x.a.hasToll || x.a.unknown || x.a.base <= 0) return;
+      const item = { sec: x.a.sec + x.b.sec, dist: x.a.dist + x.b.dist, base: x.a.base, unknown: false, hasToll: true, ic: true,
+        icPoint: x.ic, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
+      if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
+    });
+    icState = { tried: true, msg: added ? "" : "条件に合うルートは見つかりませんでした。" };
+    selected = 0; refilter(true);
+  } catch (e) {
+    icState = { tried: true, msg: "失敗しました。" + e.message }; render(Number($("limit").value));
+  }
 }
 
 /* ---------- 地図 ---------- */
