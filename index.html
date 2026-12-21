@@ -239,7 +239,6 @@
               <label><input type="radio" name="when" value="later"><span>日時を指定</span></label>
             </div>
             <input id="depart" type="datetime-local" hidden aria-label="出発日時">
-            <label class="chk"><input type="checkbox" id="disc"> 休日・深夜割引を概算で反映</label>
           </div>
         </div>
 
@@ -480,7 +479,6 @@ function applyState(s) {
   (s.v || []).slice(0, 3).forEach(v => addVia(v));
   if (s.limit !== undefined && isFinite(s.limit) && s.limit >= 0) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); syncChips(); }
   if (s.t) { setRadio("when", "later"); $("depart").hidden = false; $("depart").value = s.t; }
-  syncDisc();
   saveSettings();
 }
 const stopToParam = s => s.placeId ? `p~${s.placeId}~${s.text}` : s.lat !== undefined ? `l~${s.lat},${s.lng}~${s.text}` : `a~~${s.text}`;
@@ -544,26 +542,15 @@ function apiDeparture() {
   if (radio("when") === "later") { const d = departure(); if (d.getTime() > Date.now() + 60000) return d.toISOString(); }
   return null;
 }
-/* 深夜(0〜4時)・休日(土日、軽/普通車)を30%引きとする概算。大都市近郊区間や祝日は考慮しない */
-function discountFor(date, etc, vehRatio) {
-  if (!etc || !$("disc").checked) return { rate: 0, label: "" };
-  if (date.getHours() < 4) return { rate: 0.3, label: "深夜割引(概算)" };
-  if ((date.getDay() === 0 || date.getDay() === 6) && vehRatio <= 1) return { rate: 0.3, label: "休日割引(概算)" };
-  return { rate: 0, label: "" };
-}
-/* 出発が土日・深夜なら、割引のチェックを自動で入れる(手動で変えられる) */
-function syncDisc() { const d = departure(); $("disc").checked = d.getDay() === 0 || d.getDay() === 6 || d.getHours() < 4; }
 function pad2(n) { return String(n).padStart(2, "0"); }
 function toLocalInput(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
 document.querySelectorAll("input[name=when]").forEach(r => r.addEventListener("change", () => {
   const later = radio("when") === "later";
   $("depart").hidden = !later;
   if (later && !$("depart").value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); $("depart").value = toLocalInput(d); }
-  syncDisc();
   if (raw.length) search();
 }));
-$("depart").addEventListener("change", () => { syncDisc(); if (raw.length) search(); });
-$("disc").addEventListener("change", () => refilter());
+$("depart").addEventListener("change", () => { if (raw.length) search(); });
 
 /* ---------- Routes API ---------- */
 function wpOf(st) {
@@ -652,10 +639,9 @@ async function search() {
 function refilter(fit) {
   if (!raw.length) return;
   const ratio = Number(radio("veh")), limit = Number($("limit").value) || 0;
-  const disc = discountFor(departure(), radio("etc"), ratio);
   view = raw.map(r => {
-    const price = Math.round(r.base * TOLL_ADJ * ratio * (1 - (r.hasToll ? disc.rate : 0)) / 10) * 10;
-    return { ...r, price, within: !r.unknown && price <= limit, discLabel: r.hasToll && !r.unknown ? disc.label : "" };
+    const price = Math.round(r.base * TOLL_ADJ * ratio / 10) * 10;
+    return { ...r, price, within: !r.unknown && price <= limit };
   }).sort((x, y) => (y.within - x.within) || (x.sec - y.sec));
   if (selected >= view.length) selected = 0;
   render(limit);
@@ -693,11 +679,11 @@ function render(limit) {
     html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
       <div class="head"><span class="time num">${fmtTime(r.sec)}</span>${tag}${ref}${r.ic ? '<span class="tag ic">乗り降り調整</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
       ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
-      <div class="gauge"><div class="gauge-row"><span>高速料金${r.discLabel ? `(${r.discLabel})` : ""}</span><strong class="num">${fee}</strong></div>
+      <div class="gauge"><div class="gauge-row"><span>高速料金</span><strong class="num">${fee}</strong></div>
         <div class="track" aria-hidden="true"><div class="fill" style="width:${fill}%"></div><div class="limit-tick" style="left:${limit / scale * 100}%" title="上限"></div></div></div>
     </button>${hint ? `<div class="hint" style="margin:6px 0 10px"><span>${hint}</span><button type="button" data-set="${r.price}">上限を変更</button></div>` : ""}</div>`;
   });
-  html += actionsHTML() + chartHTML(limit) + whenHTML(limit) + icHTML();
+  html += actionsHTML() + chartHTML(limit) + icHTML();
   $("results").innerHTML = html;
   $("results").querySelectorAll(".card").forEach(c => {
     const i = Number(c.dataset.i);
@@ -745,20 +731,6 @@ function chartHTML(limit) {
       <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">高速料金</text>
     </svg>
     <p>左下ほど安くて速いルートです。破線は他に負けないルートです。</p></div>`;
-}
-
-/* ---------- 時間帯による料金の目安 ---------- */
-function whenHTML(limit) {
-  const r = view[selected];
-  if (!r || !r.hasToll || r.unknown) return "";
-  const etc = radio("etc"), ratio = Number(radio("veh"));
-  const full = r.base * TOLL_ADJ * ratio;
-  const rows = [["平日の日中", 0], ["深夜(0〜4時に走行)", 0.3], ["土日の日中", ratio <= 1 ? 0.3 : 0]].map(([label, rate]) => {
-    const p = Math.round(full * (1 - rate) / 10) * 10, ok = p <= limit;
-    return `<tr><th scope="row">${label}</th><td class="r num">${yen(p)}</td><td>${ok ? '<span class="ok-mark">上限内</span>' : '<span class="ng-mark">超過</span>'}</td></tr>`;
-  }).join("");
-  return `<div class="panel"><h3>時間帯による料金の目安</h3><table class="when"><tbody>${rows}</tbody></table>
-    <p>概算です。大都市近郊、祝日、年末年始は対象外です。</p></div>`;
 }
 
 /* ---------- 高速の乗り降りを調整(実験機能) ---------- */
@@ -883,7 +855,7 @@ function showAlert(msg, info) {
 }
 
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-syncDisc(); renderHistory(); syncAddVia();
+renderHistory(); syncAddVia();
 (function () { const hs = readHash(); if (hs) { applyState(hs); pendingSearch = true; } })();
 </script>
 </body>
