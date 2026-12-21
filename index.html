@@ -785,7 +785,7 @@ async function suggestIC() {
     if (!cand.length) { icState = { tried: true, msg: "ルート沿いにICを見つけられませんでした。" }; render(lim); return; }
     const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
     const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.lat, ic.lng);
-    const used = new Set(), done = [];
+    const used = new Set(), done = []; let quota = false;
     const pick = t => { let best = null; cand.forEach(c => { if (!used.has(c.name) && (!best || Math.abs(c.f - t) < Math.abs(best.f - t))) best = c; }); if (best) used.add(best.name); return best; };
     const run = async ics => {
       const res = await Promise.all(ics.filter(Boolean).map(async ic => {
@@ -794,7 +794,7 @@ async function suggestIC() {
             callRoutes({ origin: O, destination: W(ic), avoidTolls: false, alts: false }).then(first),
             callRoutes({ origin: W(ic), destination: D, avoidTolls: true, tolls: false, alts: false }).then(first)]);
           return a && b && a.hasToll && !a.unknown && a.base > 0 ? { ic, a, b, price: Math.round(a.base * ratio / 10) * 10 } : null;
-        } catch { return null; }
+        } catch (e) { if (e.status === 429) quota = true; return null; }
       }));
       res.forEach(x => x && done.push(x));
     };
@@ -815,7 +815,7 @@ async function suggestIC() {
         icPoint: x.ic, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
       if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
     });
-    icState = { tried: true, msg: added ? "" : "条件に合うルートは見つかりませんでした。" };
+    icState = { tried: !quota || added > 0, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
     selected = 0; refilter(true);
   } catch (e) {
     icState = { tried: true, msg: "失敗しました。" + e.message }; render(Number($("limit").value));
