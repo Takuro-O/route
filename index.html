@@ -675,15 +675,17 @@ function render(limit) {
   const scale = maxPrice * 1.12;
   let html = `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
   if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げるか、下の「乗り降りを調整」を試してください。</div>`;
+  const fastest = view.reduce((m, r) => (r.sec < m.sec ? r : m), view[0]);
   view.forEach((r, i) => {
     const cls = r.within ? "within" : r.unknown ? "unk" : "over";
     const tag = r.within ? (r === best ? '<span class="tag">上限内で最速</span>' : '<span class="tag sub">上限内</span>')
-              : r.unknown ? '<span class="tag warn">料金不明</span>' : `<span class="tag ng">${yen(r.price - limit)}超過</span>`;
+              : r.unknown ? '<span class="tag warn">料金不明</span>' : `<span class="tag ng">${yen(r.price - limit)}超過</span>`
+    const ref = r === fastest && !r.within ? '<span class="tag sub">最速(参考)</span>' : "";
     const fee = !r.hasToll ? "高速を使わない" : r.unknown ? "料金を取得できません" : yen(r.price);
     const fill = r.hasToll && !r.unknown ? Math.min(100, r.price / scale * 100) : 0;
     const hint = upgradeHint(r, best, cheapest);
     html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
-      <div class="head"><span class="time num">${fmtTime(r.sec)}</span>${tag}${r.ic ? '<span class="tag ic">乗り降り調整</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
+      <div class="head"><span class="time num">${fmtTime(r.sec)}</span>${tag}${ref}${r.ic ? '<span class="tag ic">乗り降り調整</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
       ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
       <div class="gauge"><div class="gauge-row"><span>高速料金${r.discLabel ? `(${r.discLabel})` : ""}</span><strong class="num">${fee}</strong></div>
         <div class="track" aria-hidden="true"><div class="fill" style="width:${fill}%"></div><div class="limit-tick" style="left:${limit / scale * 100}%" title="上限"></div></div></div>
