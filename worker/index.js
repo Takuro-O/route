@@ -13,6 +13,8 @@ const GOOGLE = {
   },
 };
 const MAX_BODY = 8000;
+// Google側の1日上限(Cloud Consoleの「ComputeRoutes per request quota per day」)に合わせる。変えたらここも直す
+const GLOBAL_ROUTES = 150;
 
 // 呼び出し回数の計測(日ごとに1キー。同時アクセスでは数件ずれることがある概算)
 const jstDay = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -60,6 +62,12 @@ export default {
       return json(out, 200, origin);
     }
 
+    if (path === "quota" && request.method === "GET") {
+      const s = JSON.parse((await env.LIMITS.get("s:" + jstDay())) || "{}").routes || {};
+      const used = Object.entries(s).reduce((a, [k, v]) => a + (k === "miss" || (k.startsWith("err") && k !== "err429") ? v : 0), 0);
+      return json({ routes: { used, limit: GLOBAL_ROUTES, left: Math.max(0, GLOBAL_ROUTES - used) } }, 200, origin);
+    }
+
     const target = GOOGLE[path];
     if (!target || request.method !== "POST") return json({ error: { message: "not found" } }, 404, origin);
     if (!env.GOOGLE_API_KEY) return json({ error: { message: "server key not set" } }, 500, origin);
@@ -78,8 +86,16 @@ export default {
 
     const headers = { "Content-Type": "application/json", "X-Goog-Api-Key": env.GOOGLE_API_KEY };
     if (target.mask) headers["X-Goog-FieldMask"] = target.mask;
-    const res = await fetch(target.url, { method: "POST", headers, body: text });
-    const out = await res.text();
+    // 15秒で打ち切り、通信エラーか5xxなら1回だけやり直す
+    let res = null, out = "";
+    for (let t = 0; t < 2; t++) {
+      try {
+        res = await fetch(target.url, { method: "POST", headers, body: text, signal: AbortSignal.timeout(15000) });
+        out = await res.text();
+        if (res.status < 500) break;
+      } catch { res = null; }
+    }
+    if (!res) { ctx.waitUntil(record(env, path, "err504")); return json({ error: { message: "upstream timeout", code: 504 } }, 504, origin); }
     ctx.waitUntil(record(env, path, res.ok ? "miss" : "err" + res.status));
     return new Response(out, { status: res.status, headers: { "Content-Type": "application/json", ...cors(origin) } });
   },

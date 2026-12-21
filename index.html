@@ -650,6 +650,8 @@ async function search() {
     clearMap();
     let m = "検索に失敗しました。" + e.message;
     if (e.status === 429) m = "今日の利用回数の上限に達しました。明日になるとまた使えます。";
+    if (e.status >= 500) m = "Googleに接続できませんでした。少し待ってからもう一度お試しください。";
+    if (!e.status && e.name === "TypeError") m = "通信できませんでした。電波の状態を確認して、もう一度お試しください。";
     if (e.status === 403) m = "Routes APIが使えません。APIキーでRoutes APIが有効か、キーの利用制限を確認してください。";
     if (e.status === 400) m = "出発地か目的地を特定できませんでした。候補から選び直してください。";
     if (e.message.includes("ルートが見つかりません")) m = "車で行けるルートが見つかりませんでした。地点を変えて試してください。";
@@ -799,7 +801,9 @@ async function suggestIC() {
   const target = view.filter(r => r.hasToll && !r.unknown && !r.ic && r.polys.length === 1).sort((a, b) => a.sec - b.sec)[0];
   const btn = $("icgo"), msg = $("icmsg");
   if (!target) return;
-  if (!confirm("検索を約5回行います。続けますか?")) return;
+  const left = await quotaLeft();
+  if (left !== null && left < 6) { icState = { tried: true, msg: "今日の残り回数が少ないため、今は探せません。明日また試してください。" }; render(Number($("limit").value)); return; }
+  if (!confirm("検索を約5回行います" + (left !== null ? `(今日の残り: 約${left}回)` : "") + "。続けますか?")) return;
   btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
   try {
     const lim = Number($("limit").value) || 0, ratio = Number(radio("veh")) || 1;
@@ -891,6 +895,10 @@ function drawMap(fit, keepBounds) {
 }
 
 /* ---------- 通知 ---------- */
+async function quotaLeft() {
+  try { const r = await fetch(`${API}/quota`); if (!r.ok) return null; const j = await r.json(); return j.routes.left; } catch { return null; }
+}
+quotaLeft().then(l => { if (l !== null && l <= 20 && !$("alert").innerHTML) showAlert(l ? `今日の残り回数が少なくなっています(あと約${l}回分)。` : "今日の利用回数の上限に達しています。明日になるとまた使えます。", true); });
 function showAlert(msg, info) {
   $("alert").innerHTML = msg ? `<div class="alert${info ? " info" : ""}">${esc(msg)}</div>` : "";
 }
