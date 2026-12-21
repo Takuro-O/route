@@ -1,6 +1,6 @@
 {
   "name": "さいふにやさしいルート検索",
-  "short_name": "料金上限ルート",
+  "short_name": "さいふルート",
   "description": "高速料金の上限内で最速のルートを探します。",
   "lang": "ja",
   "start_url": "./",
