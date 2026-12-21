@@ -404,6 +404,7 @@ function setupAutocomplete(slot) {
     picked[slot] = null; updateStar(slot); clearTimeout(timer);
     const q = input.value.trim();
     if (!q) { shortcuts(); return; }
+    if (q.length < 2) { items = []; close(); return; }
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
@@ -413,7 +414,7 @@ function setupAutocomplete(slot) {
         items = (j.suggestions || []).filter(s => s.placePrediction).map(s => ({ stop: { text: s.placePrediction.text.text, placeId: s.placePrediction.placeId }, label: s.placePrediction.text.text }));
         idx = -1; paint();
       } catch { close(); }
-    }, 220);
+    }, 350);
   });
   input.addEventListener("keydown", e => {
     if (list.hidden) return;
