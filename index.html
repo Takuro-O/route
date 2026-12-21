@@ -722,7 +722,7 @@ function render(limit) {
     if (best === fastest) notes.push("制限なしの最速ルートと同じです。");
     else {
       const slow = best.sec - fastest.sec, cut = !fastest.unknown ? fastest.price - best.price : 0;
-      notes.push(`制限なしの最速より${fmtTime(Math.max(slow, 60))}遅いだけで、${cut > 0 ? `料金は${yen(cut)}安くなります。` : "上限内に収まります。"}`);
+      notes.push(`制限なしの最速より${fmtTime(Math.max(slow, 60))}遅い${slow < 900 ? "だけ" : ""}で、${cut > 0 ? `料金は${yen(cut)}安くなります。` : "上限内に収まります。"}`);
     }
     if (best.hasToll && free && free !== best && free.sec - best.sec >= 60) notes.push(`高速を使わないより${fmtTime(free.sec - best.sec)}速い。`);
     html += `<button type="button" class="hero" data-hero="${view.indexOf(best)}"><div class="hero-label">${yen(limit)}以内で、一番速いルート</div>
