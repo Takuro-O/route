@@ -231,7 +231,7 @@
               <label><input type="radio" name="when" value="later"><span>日時を指定</span></label>
             </div>
             <input id="depart" type="datetime-local" hidden aria-label="出発日時">
-            <label class="chk"><input type="checkbox" id="disc" checked> ETC割引(休日・深夜)を概算で反映する</label>
+            <label class="chk"><input type="checkbox" id="disc"> ETC割引(休日・深夜)を概算で上乗せして引く</label>
           </div>
         </div>
 
@@ -336,13 +336,14 @@ function loadMaps(k) {
   s.onerror = () => showAlert("地図を読み込めませんでした。APIキーとネットワークを確認してください。");
   document.head.appendChild(s);
 }
+window.gm_authFailure = () => showAlert("地図のAPIキーが使えません。キーの「ウェブサイトの制限」にこのページのURLが入っているか、Maps JavaScript APIが有効か確認してください。");
 (function boot() {
   const k = store.get("gmaps_key");
   if (k) loadMaps(k); else setTimeout(() => dlg.showModal(), 200);
 })();
 
 /* ---------- 地点の入力(補完・お気に入り・経由地) ---------- */
-const favs = { load() { try { return JSON.parse(store.get("toll_favs") || "[]"); } catch { return []; } }, save(a) { store.set("toll_favs", JSON.stringify(a)); } };
+const favs = { load() { try { const a = JSON.parse(store.get("toll_favs") || "[]"); return Array.isArray(a) ? a.filter(f => f && typeof f.text === "string") : []; } catch { return []; } }, save(a) { store.set("toll_favs", JSON.stringify(a)); } };
 const sameStop = (a, b) => !!a && !!b && ((a.placeId && a.placeId === b.placeId) || (a.lat !== undefined && a.lat === b.lat && a.lng === b.lng));
 const stopKey = s => s.placeId || (s.lat !== undefined ? s.lat + "," + s.lng : s.text);
 const stars = {}, inputs = {};
@@ -458,7 +459,7 @@ $("here").onclick = () => {
 $("swap").onclick = () => { const a = getStop("origin"), b = getStop("dest"); setStop("origin", b); setStop("dest", a); };
 
 /* ---------- 検索履歴 ---------- */
-function loadHistory() { try { return JSON.parse(store.get("toll_history") || "[]"); } catch { return []; } }
+function loadHistory() { try { const a = JSON.parse(store.get("toll_history") || "[]"); return Array.isArray(a) ? a.filter(h => h && h.o && h.d && typeof h.o.text === "string" && typeof h.d.text === "string") : []; } catch { return []; } }
 function pushHistory(ctx) {
   const entry = { o: ctx.origin, d: ctx.dest, v: ctx.vias, limit: Number($("limit").value) || 0 };
   const key = e => [e.o, ...(e.v || []), e.d].map(stopKey).join("|");
@@ -480,7 +481,7 @@ function applyState(s) {
   setStop("origin", s.o); setStop("dest", s.d);
   viaSlots().forEach(removeVia);
   (s.v || []).slice(0, 3).forEach(v => addVia(v));
-  if (s.limit !== undefined && !isNaN(s.limit)) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); syncChips(); }
+  if (s.limit !== undefined && isFinite(s.limit) && s.limit >= 0) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); syncChips(); }
   if (s.t) { setRadio("when", "later"); $("depart").hidden = false; $("depart").value = s.t; }
   saveSettings();
 }
@@ -488,7 +489,7 @@ const stopToParam = s => s.placeId ? `p~${s.placeId}~${s.text}` : s.lat !== unde
 function paramToStop(str) {
   const [k, v, ...rest] = str.split("~"), text = rest.join("~");
   if (k === "p") return { text, placeId: v };
-  if (k === "l") { const [lat, lng] = v.split(",").map(Number); return { text, lat, lng }; }
+  if (k === "l") { const [lat, lng] = v.split(",").map(Number); return isFinite(lat) && isFinite(lng) ? { text, lat, lng } : { text }; }
   return { text };
 }
 function buildHash() {
@@ -609,11 +610,14 @@ $("form").addEventListener("submit", e => { e.preventDefault(); search(); });
 document.querySelectorAll("input[name=etc]").forEach(r => r.addEventListener("change", () => { saveSettings(); if (raw.length) search(); }));
 document.querySelectorAll("input[name=veh]").forEach(r => r.addEventListener("change", () => { saveSettings(); refilter(); }));
 
+let searching = false;
 async function search() {
+  if (searching) return;
+  if (!KEY) { $("apikey").value = ""; dlg.showModal(); return; }
   showAlert("");
   if (!$("origin").value.trim() || !$("dest").value.trim()) return showAlert("出発地と目的地を入力してください。", true);
   lastCtx = { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
-  $("go").disabled = true; $("go").textContent = "検索中...";
+  searching = true; $("go").disabled = true; $("go").textContent = "検索中...";
   $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   try {
     const [a, b] = await Promise.all([computeRoutes(false), computeRoutes(true)]);
@@ -627,11 +631,12 @@ async function search() {
     raw = []; view = []; $("results").innerHTML = "";
     clearMap();
     let m = "検索に失敗しました。" + e.message;
+    if (e.status === 429) m = "今日の無料枠の上限に達しました。明日になるとまた使えます。";
     if (e.status === 403) m = "Routes APIが使えません。APIキーでRoutes APIが有効か、キーの利用制限を確認してください。";
     if (e.status === 400) m = "出発地か目的地を特定できませんでした。候補から選び直してください。";
     if (e.message.includes("ルートが見つかりません")) m = "車で行けるルートが見つかりませんでした。地点を変えて試してください。";
     showAlert(m);
-  } finally { $("go").disabled = false; $("go").textContent = "ルートを検索"; }
+  } finally { searching = false; $("go").disabled = false; $("go").textContent = "ルートを検索"; }
 }
 
 /* 上限・車種・割引の変更は再取得せず手元で並べ替える */
