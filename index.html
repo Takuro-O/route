@@ -769,7 +769,11 @@ async function findExitICs(path) {
     for (let i = 0; i < P.length; i++) { const d = Math.abs(P[i][0] - x) + Math.abs(P[i][1] - y); if (d < bd) { bd = d; bi = i; } }
     if (bd > 2200 || Math.hypot(P[bi][0] - x, P[bi][1] - y) > 1500) continue;
     const f = cum[bi] / total;
-    if (f >= 0.08 && f <= 0.95) cand.push({ name, lat, lng, f });
+    if (f < 0.08 || f > 0.95) continue;
+    // 降りた先の一般道側(ルートから離れる向きに約1.2km)。ICそのものだと料金が取れないため
+    let vx = x - P[bi][0], vy = y - P[bi][1], len = Math.hypot(vx, vy);
+    if (len < 80) { const a = P[Math.max(0, bi - 1)], b = P[Math.min(P.length - 1, bi + 1)]; vx = -(b[1] - a[1]); vy = b[0] - a[0]; len = Math.hypot(vx, vy) || 1; }
+    cand.push({ name, lat, lng, f, elat: (y + vy / len * 1200) / ky, elng: (x + vx / len * 1200) / kx });
   }
   return cand;
 }
@@ -784,7 +788,7 @@ async function suggestIC() {
     const cand = await findExitICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
     if (!cand.length) { icState = { tried: true, msg: "ルート沿いにICを見つけられませんでした。" }; render(lim); return; }
     const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
-    const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.lat, ic.lng);
+    const first = rs => (rs && rs[0]) ? parse(rs[0]) : null, W = ic => llWp(ic.elat, ic.elng);
     const used = new Set(), done = []; let quota = false;
     const pick = t => { let best = null; cand.forEach(c => { if (!used.has(c.name) && (!best || Math.abs(c.f - t) < Math.abs(best.f - t))) best = c; }); if (best) used.add(best.name); return best; };
     const run = async ics => {
@@ -812,7 +816,7 @@ async function suggestIC() {
     let added = 0; const seen = new Set(raw.map(routeKey));
     done.forEach(x => {
       const item = { sec: x.a.sec + x.b.sec, dist: x.a.dist + x.b.dist, base: x.a.base, unknown: false, hasToll: true, ic: true,
-        icPoint: x.ic, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
+        icPoint: { lat: x.ic.elat, lng: x.ic.elng }, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
       if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
     });
     icState = { tried: true, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
