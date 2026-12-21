@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>料金上限ルート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --sign: #0b6b4f;       /* 高速標識の緑 */
+    --sign-dark: #08523c;
+    --sign-tint: #e3f1ec;
+    --road: #1e2a2d;       /* 路面 */
+    --line: #d9dedb;
+    --ground: #f3f5f4;
+    --over: #c0392b;
+    --caution: #f2b705;    /* 注意の黄 */
+    --muted: #5d6b6e;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: "BIZ UDPGothic", "Meiryo UI", "Hiragino Sans", sans-serif; color: var(--road); background: var(--ground); font-size: 15px; line-height: 1.55; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--caution); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  #app { display: flex; height: 100%; }
+  #panel { width: 420px; max-width: 100%; display: flex; flex-direction: column; background: #fff; border-right: 1px solid var(--line); z-index: 2; }
+  #map { flex: 1; background: #dfe5e2; }
+
+  /* 見出し: 案内標識の板 */
+  header.plate { background: var(--sign); color: #fff; padding: 14px 20px; display: flex; align-items: center; gap: 12px; border-bottom: 4px solid var(--caution); }
+  header.plate h1 { margin: 0; font-size: 19px; letter-spacing: .04em; }
+  header.plate button { margin-left: auto; background: transparent; border: 1px solid rgba(255,255,255,.55); color: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+  header.plate button:hover { background: rgba(255,255,255,.14); }
+
+  #scroll { flex: 1; overflow-y: auto; padding: 16px 20px 24px; }
+
+  /* 経路入力 */
+  .stop { position: relative; display: grid; grid-template-columns: 22px 1fr 40px; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .stop::before { content: ""; position: absolute; left: 10px; top: 50%; height: calc(100% + 10px); width: 2px; background: repeating-linear-gradient(var(--line) 0 4px, transparent 4px 8px); }
+  .stop.last::before { display: none; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; border: 3px solid var(--sign); background: #fff; display: block; position: relative; z-index: 1; margin: 0 auto; box-sizing: content-box; }
+  .dot.end { background: var(--sign); }
+  .dot.sm { width: 6px; height: 6px; border-width: 2px; }
+  .rm { width: 40px; height: 40px; border: 0; background: transparent; color: var(--muted); font-size: 22px; border-radius: 50%; cursor: pointer; }
+  .rm:hover { background: var(--ground); color: var(--over); }
+  .linkbtn { background: none; border: 0; color: var(--sign-dark); cursor: pointer; padding: 4px 0; font-size: 13px; text-decoration: underline; }
+  #addvia { margin: -2px 0 0 32px; }
+  #hist { margin-top: 18px; }
+  .hist summary { cursor: pointer; font-weight: bold; font-size: 14px; padding: 6px 0; }
+  .histitem { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 6px; cursor: pointer; font-size: 13px; }
+  .histitem:hover { border-color: var(--sign); }
+  .histitem small { color: var(--muted); flex: none; }
+  .panel a.act { display: flex; align-items: center; justify-content: center; text-decoration: none; margin-top: 10px; height: 42px; border-radius: 8px; background: var(--sign); color: #fff; font-weight: bold; }
+  .panel a.act:hover { background: var(--sign-dark); }
+  .sug li b { color: var(--sign-dark); margin-right: 8px; font-size: 12px; }
+  .field { position: relative; }
+  .field input { width: 100%; height: 44px; padding: 0 76px 0 12px; border: 1px solid #b8c1bd; border-radius: var(--radius); background: #fff; }
+  .field input:focus { border-color: var(--sign); outline: 2px solid var(--sign-tint); }
+  .field .ico { position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: var(--sign); font-size: 18px; }
+  .field .ico.b { right: 40px; }
+  .field .ico:hover { background: var(--sign-tint); }
+  #swap { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; background: #fff; cursor: pointer; color: var(--sign); font-size: 18px; }
+  #swap:hover { background: var(--sign-tint); }
+  .sug { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #b8c1bd; border-radius: var(--radius); z-index: 20; max-height: 260px; overflow-y: auto; box-shadow: 0 8px 20px rgba(30,42,45,.16); padding: 4px; margin: 0; list-style: none; }
+  .sug li { padding: 9px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .sug li[aria-selected=true], .sug li:hover { background: var(--sign-tint); }
+
+  /* 料金上限 */
+  .limit { margin-top: 20px; padding: 14px 16px; border-radius: var(--radius); background: var(--ground); }
+  .limit-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .limit-top label { font-weight: bold; }
+  .limit-val { display: flex; align-items: baseline; gap: 4px; }
+  .limit-val input { width: 110px; border: 0; border-bottom: 2px solid var(--sign); background: transparent; font-size: 28px; font-weight: bold; text-align: right; padding: 0 2px; }
+  .limit-val input:focus { outline: none; background: var(--sign-tint); }
+  .limit-val span { font-size: 14px; color: var(--muted); }
+  input[type=range] { width: 100%; margin: 10px 0 6px; accent-color: var(--sign); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid #b8c1bd; background: #fff; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
+  .chip:hover { border-color: var(--sign); }
+  .chip[aria-pressed=true] { background: var(--sign); border-color: var(--sign); color: #fff; }
+
+  /* 条件 */
+  .opts { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 16px; }
+  .opt > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .seg { display: flex; border: 1px solid #b8c1bd; border-radius: var(--radius); overflow: hidden; }
+  .seg label { flex: 1; text-align: center; padding: 7px 4px; cursor: pointer; font-size: 13px; border-left: 1px solid #b8c1bd; background: #fff; }
+  .seg label:first-child { border-left: 0; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg input:checked + span { color: #fff; }
+  .seg label:has(input:checked) { background: var(--sign); color: #fff; }
+  .seg label:has(input:focus-visible) { outline: 3px solid var(--caution); outline-offset: -3px; }
+
+  #go { width: 100%; height: 50px; margin-top: 20px; border: 0; border-radius: var(--radius); background: var(--sign); color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; }
+  #go:hover:not(:disabled) { background: var(--sign-dark); }
+  #go:disabled { background: #9db8af; cursor: default; }
+
+  /* 結果 */
+  #results { margin-top: 22px; }
+  .summary { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .summary b { color: var(--road); }
+  .card { position: relative; display: block; width: 100%; text-align: left; border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: var(--radius); background: #fff; padding: 12px 14px 12px 14px; margin-bottom: 10px; cursor: pointer; }
+  .card:hover { border-color: #aab5b0; border-left-color: inherit; }
+  .card.within { border-left-color: var(--sign); }
+  .card.over { border-left-color: var(--over); }
+  .card.unk { border-left-color: var(--caution); }
+  .card[aria-pressed=true] { box-shadow: 0 0 0 2px var(--sign); border-color: var(--sign); background: #fbfdfc; }
+  .card .head { display: flex; align-items: baseline; gap: 8px; }
+  .card .time { font-size: 26px; font-weight: bold; }
+  .card .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--sign); color: #fff; }
+  .card .tag.sub { background: var(--sign-tint); color: var(--sign-dark); }
+  .card .tag.warn { background: #fff4d1; color: #7a5a00; }
+  .card .tag.ng { background: #fbe4e1; color: var(--over); }
+  .card .meta { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .card .via { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .gauge { margin-top: 10px; }
+  .gauge-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .gauge-row strong { font-size: 15px; }
+  .track { position: relative; height: 10px; border-radius: 5px; background: #e8ecea; }
+  .fill { height: 100%; border-radius: 5px; background: var(--sign); }
+  .card.over .fill { background: var(--over); }
+  .card.unk .fill { background: repeating-linear-gradient(45deg, var(--caution) 0 6px, #fff 6px 12px); width: 100% !important; opacity: .7; }
+  .limit-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--road); }
+
+  .empty { text-align: center; color: var(--muted); padding: 28px 8px; font-size: 14px; }
+  .alert { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius); background: #fbe4e1; color: #7d1f15; font-size: 14px; }
+  .alert.info { background: #fff4d1; color: #6b4e00; }
+  .skel { height: 98px; border-radius: var(--radius); background: linear-gradient(90deg, #eef1ef 25%, #f7f9f8 50%, #eef1ef 75%); background-size: 200% 100%; animation: sk 1.2s linear infinite; margin-bottom: 10px; }
+  @keyframes sk { to { background-position: -200% 0; } }
+  .foot { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+
+  /* 追加機能 */
+  .hint { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--sign-tint); font-size: 13px; color: var(--sign-dark); }
+  .hint button { margin-left: auto; flex: none; border: 1px solid var(--sign); background: #fff; color: var(--sign-dark); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+  .hint button:hover { background: var(--sign); color: #fff; }
+  .tag.ic { background: #1d5fa8; }
+  .panel { margin: 4px 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+  .panel h3 { margin: 0 0 8px; font-size: 14px; }
+  .panel p { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .panel button.act { margin-top: 10px; width: 100%; height: 40px; border-radius: 8px; border: 1px solid var(--sign); background: #fff; color: var(--sign-dark); font-weight: bold; cursor: pointer; }
+  .panel button.act:hover:not(:disabled) { background: var(--sign); color: #fff; }
+  .panel button.act:disabled { opacity: .6; cursor: default; }
+  svg.chart text { font-family: inherit; fill: var(--muted); font-size: 10px; }
+  svg.chart .pt { cursor: pointer; }
+  table.when { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.when th, table.when td { padding: 6px 4px; text-align: left; border-bottom: 1px solid var(--line); font-weight: normal; }
+  table.when td.r { text-align: right; font-weight: bold; }
+  .ok-mark { color: var(--sign); font-weight: bold; } .ng-mark { color: var(--over); }
+  .chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .chk input { accent-color: var(--sign); width: 16px; height: 16px; }
+  #depart { width: 100%; height: 42px; margin-top: 8px; padding: 0 10px; border: 1px solid #b8c1bd; border-radius: var(--radius); }
+
+  /* APIキー */
+  #keydlg { border: 0; border-radius: 14px; padding: 22px; width: min(440px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  #keydlg::backdrop { background: rgba(30,42,45,.5); }
+  #keydlg h2 { margin: 0 0 8px; font-size: 18px; }
+  #keydlg p, #keydlg li { font-size: 13px; color: var(--muted); }
+  #keydlg input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #b8c1bd; border-radius: var(--radius); margin: 8px 0 14px; }
+  #keydlg .btns { display: flex; gap: 8px; justify-content: flex-end; }
+  #keydlg button { height: 40px; padding: 0 18px; border-radius: 8px; border: 1px solid #b8c1bd; background: #fff; cursor: pointer; }
+  #keydlg button.pri { background: var(--sign); color: #fff; border-color: var(--sign); font-weight: bold; }
+
+  @media (max-width: 820px) {
+    #app { flex-direction: column-reverse; }
+    #panel { width: 100%; height: 58%; border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -6px 16px rgba(30,42,45,.12); }
+    #map { height: 42%; flex: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="panel" aria-label="検索条件と結果">
+    <header class="plate">
+      <h1>料金上限ルート</h1>
+      <button id="keybtn" type="button">APIキー</button>
+    </header>
+
+    <div id="scroll">
+      <form id="form" autocomplete="off">
+        <div id="stops">
+          <div class="stop">
+            <i class="dot" aria-hidden="true"></i>
+            <div class="field">
+              <input id="origin" type="text" placeholder="出発地" aria-label="出発地" role="combobox" aria-expanded="false" aria-controls="sug-origin">
+              <button type="button" class="ico" id="star-origin" aria-label="お気に入りに追加" title="お気に入りに追加">☆</button>
+              <button type="button" class="ico b" id="here" title="現在地を使う" aria-label="現在地を出発地にする">◎</button>
+              <ul class="sug" id="sug-origin" role="listbox" hidden></ul>
+            </div>
+            <button type="button" id="swap" title="出発地と目的地を入れ替える" aria-label="出発地と目的地を入れ替える">⇅</button>
+          </div>
+          <div id="vias"></div>
+          <div class="stop last">
+            <i class="dot end" aria-hidden="true"></i>
+            <div class="field">
+              <input id="dest" type="text" placeholder="目的地" aria-label="目的地" role="combobox" aria-expanded="false" aria-controls="sug-dest">
+              <button type="button" class="ico" id="star-dest" aria-label="お気に入りに追加" title="お気に入りに追加">☆</button>
+              <ul class="sug" id="sug-dest" role="listbox" hidden></ul>
+            </div>
+            <span></span>
+          </div>
+        </div>
+        <button type="button" class="linkbtn" id="addvia">＋ 経由地を追加(休憩・SA/PAなど)</button>
+
+        <div class="limit">
+          <div class="limit-top">
+            <label for="limit">高速料金の上限</label>
+            <div class="limit-val"><input id="limit" class="num" type="number" inputmode="numeric" min="0" max="30000" step="100" value="2000"><span>円</span></div>
+          </div>
+          <input id="limitRange" type="range" min="0" max="10000" step="100" value="2000" aria-label="高速料金の上限をスライダーで調整">
+          <div class="chips" id="chips"></div>
+        </div>
+
+        <div class="opts">
+          <div class="opt" role="radiogroup" aria-label="車種">
+            <span>車種</span>
+            <div class="seg" id="vehicle">
+              <label><input type="radio" name="veh" value="0.8"><span>軽</span></label>
+              <label><input type="radio" name="veh" value="1" checked><span>普通車</span></label>
+              <label><input type="radio" name="veh" value="1.2"><span>中型</span></label>
+              <label><input type="radio" name="veh" value="1.65"><span>大型</span></label>
+              <label><input type="radio" name="veh" value="2.75"><span>特大</span></label>
+            </div>
+          </div>
+          <div class="opt" role="radiogroup" aria-label="支払い方法">
+            <span>支払い方法</span>
+            <div class="seg" id="etc">
+              <label><input type="radio" name="etc" value="" checked><span>現金</span></label>
+              <label><input type="radio" name="etc" value="JP_ETC"><span>ETC</span></label>
+              <label><input type="radio" name="etc" value="JP_ETC2"><span>ETC2.0</span></label>
+            </div>
+          </div>
+          <div class="opt">
+            <span>出発</span>
+            <div class="seg" id="when" role="radiogroup" aria-label="出発時刻">
+              <label><input type="radio" name="when" value="now" checked><span>今すぐ</span></label>
+              <label><input type="radio" name="when" value="later"><span>日時を指定</span></label>
+            </div>
+            <input id="depart" type="datetime-local" hidden aria-label="出発日時">
+            <label class="chk"><input type="checkbox" id="disc" checked> ETC割引(休日・深夜)を概算で反映する</label>
+          </div>
+        </div>
+
+        <button id="go" type="submit" disabled>ルートを検索</button>
+      </form>
+
+      <div id="alert" role="alert"></div>
+      <div id="results" aria-live="polite">
+        <div class="empty">出発地と目的地を入れて検索すると、<br>上限内のルートが時間の短い順に並びます。</div>
+      </div>
+      <div id="hist"></div>
+      <p class="foot">料金はGoogleによる推定です。割引は概算です。車種は普通車料金に区分比率(軽0.8、中型1.2、大型1.65、特大2.75)を掛けた概算で、実際の料金は各道路会社の案内で確認してください。</p>
+    </div>
+  </section>
+  <div id="map" role="application" aria-label="地図"></div>
+</div>
+
+<dialog id="keydlg">
+  <form method="dialog" id="keyform">
+    <h2>Google Maps APIキー</h2>
+    <p>キーはこのブラウザにだけ保存されます。次の3つのAPIを有効にしてください。</p>
+    <ul><li>Maps JavaScript API</li><li>Routes API</li><li>Places API (New)</li></ul>
+    <input id="apikey" type="password" placeholder="AIza..." aria-label="APIキー" autocomplete="off">
+    <div class="btns"><button type="button" id="keycancel">閉じる</button><button type="submit" class="pri">保存して開始</button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+const yen = n => "¥" + n.toLocaleString("ja-JP");
+const fmtTime = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+let lastCtx = null, pendingSearch = false;
+let KEY = "", map = null, polylines = [], pills = [], endMarkers = [];
+let raw = [];            // APIから取得した結果(料金は普通車基準)
+let view = [];           // 画面用に整形した結果
+let selected = 0, hover = -1;
+let sessionToken = crypto.randomUUID();
+const picked = { origin: null, dest: null };   // {placeId} か {lat,lng}
+
+/* ---------- 設定の保存 ---------- */
+function saveSettings() {
+  store.set("toll_settings", JSON.stringify({
+    limit: $("limit").value, veh: radio("veh"), etc: radio("etc")
+  }));
+}
+function radio(name) { return document.querySelector(`input[name=${name}]:checked`).value; }
+function setRadio(name, v) { const el = document.querySelector(`input[name=${name}][value="${v}"]`); if (el) el.checked = true; }
+(function restore() {
+  try {
+    const s = JSON.parse(store.get("toll_settings") || "{}");
+    if (s.limit) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); }
+    if (s.veh) setRadio("veh", s.veh);
+    if (s.etc !== undefined) setRadio("etc", s.etc);
+  } catch {}
+})();
+
+/* ---------- 上限入力(数値・スライダー・プリセット) ---------- */
+const PRESETS = [1000, 2000, 3000, 5000, 8000];
+PRESETS.forEach(v => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "chip num"; b.textContent = yen(v); b.dataset.v = v;
+  b.onclick = () => setLimit(v);
+  $("chips").appendChild(b);
+});
+function setLimit(v) {
+  v = Math.max(0, Math.round(Number(v) || 0));
+  $("limit").value = v; $("limitRange").value = Math.min(v, 10000);
+  syncChips(); saveSettings(); refilter();
+}
+function syncChips() {
+  const v = Number($("limit").value);
+  [...$("chips").children].forEach(c => c.setAttribute("aria-pressed", Number(c.dataset.v) === v));
+}
+$("limit").addEventListener("input", () => { $("limitRange").value = Math.min($("limit").value, 10000); syncChips(); saveSettings(); refilter(); });
+$("limitRange").addEventListener("input", e => setLimit(e.target.value));
+syncChips();
+
+/* ---------- APIキー ---------- */
+const dlg = $("keydlg");
+$("keybtn").onclick = () => { $("apikey").value = KEY; dlg.showModal(); };
+$("keycancel").onclick = () => dlg.close();
+$("keyform").addEventListener("submit", () => { const k = $("apikey").value.trim(); if (k) { store.set("gmaps_key", k); loadMaps(k); } });
+
+function loadMaps(k) {
+  KEY = k;
+  if (window.google && google.maps) { $("go").disabled = false; return; }
+  window.initMap = () => {
+    map = new google.maps.Map($("map"), {
+      center: { lat: 35.68, lng: 139.77 }, zoom: 9,
+      mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+      styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }, { featureType: "transit.station", stylers: [{ visibility: "off" }] }]
+    });
+    $("go").disabled = false;
+    if (pendingSearch) { pendingSearch = false; search(); }
+  };
+  const s = document.createElement("script");
+  s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(k)}&libraries=geometry&language=ja&region=JP&callback=initMap`;
+  s.onerror = () => showAlert("地図を読み込めませんでした。APIキーとネットワークを確認してください。");
+  document.head.appendChild(s);
+}
+(function boot() {
+  const k = store.get("gmaps_key");
+  if (k) loadMaps(k); else setTimeout(() => dlg.showModal(), 200);
+})();
+
+/* ---------- 地点の入力(補完・お気に入り・経由地) ---------- */
+const favs = { load() { try { return JSON.parse(store.get("toll_favs") || "[]"); } catch { return []; } }, save(a) { store.set("toll_favs", JSON.stringify(a)); } };
+const sameStop = (a, b) => !!a && !!b && ((a.placeId && a.placeId === b.placeId) || (a.lat !== undefined && a.lat === b.lat && a.lng === b.lng));
+const stopKey = s => s.placeId || (s.lat !== undefined ? s.lat + "," + s.lng : s.text);
+const stars = {}, inputs = {};
+
+function getStop(slot) { return { text: inputs[slot].value.trim(), ...(picked[slot] || {}) }; }
+function setStop(slot, st) {
+  inputs[slot].value = st?.text || "";
+  picked[slot] = st ? (st.placeId ? { placeId: st.placeId } : st.lat !== undefined ? { lat: st.lat, lng: st.lng } : null) : null;
+  updateStar(slot);
+}
+function updateStar(slot) {
+  const b = stars[slot]; if (!b) return;
+  const on = !!picked[slot] && favs.load().some(f => sameStop(f, picked[slot]));
+  b.textContent = on ? "★" : "☆";
+  b.setAttribute("aria-label", on ? "お気に入りから外す" : "お気に入りに追加"); b.title = on ? "お気に入りから外す" : "お気に入りに追加";
+}
+function toggleFav(slot) {
+  const p = picked[slot];
+  if (!p) return showAlert("候補から場所を選ぶと、お気に入りに追加できます。", true);
+  const st = getStop(slot);
+  let a = favs.load();
+  if (a.some(f => sameStop(f, p))) a = a.filter(f => !sameStop(f, p));
+  else { const label = prompt("お気に入りの名前(例: 自宅、職場)", st.text); if (label === null) return; a.push({ ...st, label: label.trim() || st.text }); }
+  favs.save(a); Object.keys(stars).forEach(updateStar);
+}
+function recentPlaces() {
+  const out = [];
+  loadHistory().forEach(h => [h.o, ...(h.v || []), h.d].forEach(s => { if (s && s.text && (s.placeId || s.lat !== undefined) && !out.some(x => x.text === s.text)) out.push(s); }));
+  return out.slice(0, 5);
+}
+
+function setupAutocomplete(slot) {
+  const input = $(slot), list = $("sug-" + slot);
+  inputs[slot] = input; stars[slot] = $("star-" + slot);
+  let timer, items = [], idx = -1, seq = 0;
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); idx = -1; };
+  const choose = i => { const it = items[i]; if (!it) return; setStop(slot, it.stop); sessionToken = crypto.randomUUID(); close(); };
+  const paint = () => {
+    list.innerHTML = items.map((it, i) => `<li role="option" id="${slot}-o${i}" aria-selected="${i === idx}" data-i="${i}">${it.badge ? `<b>${esc(it.badge)}</b>` : ""}${esc(it.label)}</li>`).join("");
+    list.hidden = items.length === 0;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+  };
+  const shortcuts = () => {
+    const fv = favs.load().map(f => ({ stop: f, label: f.label === f.text ? "" : f.text, badge: "★ " + f.label }));
+    const rc = recentPlaces().filter(r => !fv.some(x => sameStop(x.stop, r))).map(r => ({ stop: r, label: r.text, badge: "履歴" }));
+    items = [...fv, ...rc]; idx = -1; paint();
+  };
+  stars[slot].onclick = () => toggleFav(slot);
+  input.addEventListener("focus", () => { if (!input.value.trim()) shortcuts(); });
+  input.addEventListener("input", () => {
+    picked[slot] = null; updateStar(slot); clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) { shortcuts(); return; }
+    if (!KEY) { close(); return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const r = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY },
+          body: JSON.stringify({ input: q, languageCode: "ja", regionCode: "JP", sessionToken })
+        });
+        const j = await r.json();
+        if (my !== seq) return;
+        items = (j.suggestions || []).filter(s => s.placePrediction).map(s => ({ stop: { text: s.placePrediction.text.text, placeId: s.placePrediction.placeId }, label: s.placePrediction.text.text }));
+        idx = -1; paint();
+      } catch { close(); }
+    }, 220);
+  });
+  input.addEventListener("keydown", e => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); idx = (idx + 1) % items.length; paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); idx = (idx - 1 + items.length) % items.length; paint(); }
+    else if (e.key === "Enter" && idx >= 0) { e.preventDefault(); choose(idx); }
+    else if (e.key === "Escape") close();
+  });
+  list.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); choose(Number(li.dataset.i)); } });
+  input.addEventListener("blur", () => setTimeout(close, 100));
+}
+setupAutocomplete("origin");
+setupAutocomplete("dest");
+
+/* 経由地(最大3か所) */
+let viaSeq = 0;
+function viaSlots() { return [...$("vias").querySelectorAll("input")].map(i => i.id); }
+function getVias() { return viaSlots().map(getStop).filter(s => s.text); }
+function syncAddVia() { $("addvia").hidden = $("vias").children.length >= 3; }
+function removeVia(slot) {
+  const row = inputs[slot]?.closest(".stop"); if (row) row.remove();
+  delete picked[slot]; delete inputs[slot]; delete stars[slot]; syncAddVia();
+}
+function addVia(st) {
+  if ($("vias").children.length >= 3) return;
+  const slot = "via" + (++viaSeq);
+  const row = document.createElement("div"); row.className = "stop";
+  row.innerHTML = `<i class="dot sm" aria-hidden="true"></i><div class="field"><input id="${slot}" type="text" placeholder="経由地(例: 足柄SA)" aria-label="経由地" role="combobox" aria-expanded="false" aria-controls="sug-${slot}"><button type="button" class="ico" id="star-${slot}" aria-label="お気に入りに追加" title="お気に入りに追加">☆</button><ul class="sug" id="sug-${slot}" role="listbox" hidden></ul></div><button type="button" class="rm" aria-label="この経由地を削除" title="この経由地を削除">×</button>`;
+  $("vias").appendChild(row);
+  setupAutocomplete(slot);
+  row.querySelector(".rm").onclick = () => removeVia(slot);
+  if (st) setStop(slot, st); else inputs[slot].focus();
+  syncAddVia();
+}
+$("addvia").onclick = () => addVia();
+
+/* 現在地・入れ替え */
+$("here").onclick = () => {
+  if (!navigator.geolocation) return showAlert("このブラウザでは現在地を取得できません。", true);
+  $("here").textContent = "…";
+  navigator.geolocation.getCurrentPosition(p => {
+    setStop("origin", { text: "現在地", lat: p.coords.latitude, lng: p.coords.longitude }); $("here").textContent = "◎";
+  }, () => { $("here").textContent = "◎"; showAlert("現在地を取得できませんでした。ブラウザの位置情報の許可を確認してください。", true); }, { timeout: 8000 });
+};
+$("swap").onclick = () => { const a = getStop("origin"), b = getStop("dest"); setStop("origin", b); setStop("dest", a); };
+
+/* ---------- 検索履歴 ---------- */
+function loadHistory() { try { return JSON.parse(store.get("toll_history") || "[]"); } catch { return []; } }
+function pushHistory(ctx) {
+  const entry = { o: ctx.origin, d: ctx.dest, v: ctx.vias, limit: Number($("limit").value) || 0 };
+  const key = e => [e.o, ...(e.v || []), e.d].map(stopKey).join("|");
+  store.set("toll_history", JSON.stringify([entry, ...loadHistory().filter(h => key(h) !== key(entry))].slice(0, 8)));
+  renderHistory();
+}
+function renderHistory() {
+  const box = $("hist"), list = loadHistory();
+  if (!list.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<details class="hist"${raw.length ? "" : " open"}><summary>最近の検索(${list.length})</summary>` +
+    list.map((h, i) => `<button type="button" class="histitem" data-i="${i}"><span>${esc([h.o, ...(h.v || []), h.d].map(s => s.text).join(" → "))}</span><small class="num">上限 ${yen(h.limit)}</small></button>`).join("") +
+    `<button type="button" class="linkbtn" id="histclear">履歴を消す</button></details>`;
+  box.querySelectorAll(".histitem").forEach(b => b.onclick = () => { const h = list[Number(b.dataset.i)]; applyState({ o: h.o, d: h.d, v: h.v, limit: h.limit }); search(); });
+  $("histclear").onclick = () => { store.set("toll_history", "[]"); renderHistory(); };
+}
+
+/* ---------- 条件の復元・共有URL ---------- */
+function applyState(s) {
+  setStop("origin", s.o); setStop("dest", s.d);
+  viaSlots().forEach(removeVia);
+  (s.v || []).slice(0, 3).forEach(v => addVia(v));
+  if (s.limit !== undefined && !isNaN(s.limit)) { $("limit").value = s.limit; $("limitRange").value = Math.min(s.limit, 10000); syncChips(); }
+  if (s.veh) setRadio("veh", s.veh);
+  if (s.etc !== undefined) setRadio("etc", s.etc);
+  if (s.t) { setRadio("when", "later"); $("depart").hidden = false; $("depart").value = s.t; }
+  saveSettings();
+}
+const stopToParam = s => s.placeId ? `p~${s.placeId}~${s.text}` : s.lat !== undefined ? `l~${s.lat},${s.lng}~${s.text}` : `a~~${s.text}`;
+function paramToStop(str) {
+  const [k, v, ...rest] = str.split("~"), text = rest.join("~");
+  if (k === "p") return { text, placeId: v };
+  if (k === "l") { const [lat, lng] = v.split(",").map(Number); return { text, lat, lng }; }
+  return { text };
+}
+function buildHash() {
+  const c = lastCtx || { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
+  const q = new URLSearchParams();
+  q.set("o", stopToParam(c.origin)); c.vias.forEach(v => q.append("v", stopToParam(v))); q.set("d", stopToParam(c.dest));
+  q.set("lim", $("limit").value); q.set("veh", radio("veh")); q.set("etc", radio("etc"));
+  if (radio("when") === "later" && $("depart").value) q.set("t", $("depart").value);
+  return q.toString();
+}
+function readHash() {
+  const q = new URLSearchParams(location.hash.replace(/^#/, ""));
+  if (!q.get("o") || !q.get("d")) return null;
+  return { o: paramToStop(q.get("o")), d: paramToStop(q.get("d")), v: q.getAll("v").map(paramToStop),
+    limit: q.has("lim") ? Number(q.get("lim")) : undefined, veh: q.get("veh") || undefined, etc: q.has("etc") ? q.get("etc") : undefined, t: q.get("t") || undefined };
+}
+async function shareConditions() {
+  const hash = buildHash(), url = location.href.split("#")[0] + "#" + hash;
+  try { history.replaceState(null, "", "#" + hash); } catch {}
+  try { if (navigator.share) { await navigator.share({ title: "料金上限ルート", url }); return; } } catch (e) { if (e.name === "AbortError") return; }
+  const btn = $("sharego");
+  try { await navigator.clipboard.writeText(url); if (btn) btn.textContent = "URLをコピーしました"; }
+  catch { prompt("このURLをコピーしてください", url); }
+  setTimeout(() => { const b = $("sharego"); if (b) b.textContent = "この条件のURLを共有"; }, 2200);
+}
+
+/* Googleマップのナビで開く */
+function buildMapsUrl(r) {
+  const c = lastCtx, q = new URLSearchParams({ api: "1", travelmode: "driving", dir_action: "navigate" });
+  const put = (k, kp, st) => { q.set(k, st.lat !== undefined ? `${st.lat},${st.lng}` : st.text); if (st.placeId) q.set(kp, st.placeId); };
+  put("origin", "origin_place_id", c.origin); put("destination", "destination_place_id", c.dest);
+  if (r.ic && r.icPoints) q.set("waypoints", r.icPoints.map(p => `${p.lat},${p.lng}`).join("|"));
+  else if (c.vias.length) {
+    q.set("waypoints", c.vias.map(v => v.lat !== undefined ? `${v.lat},${v.lng}` : v.text).join("|"));
+    if (c.vias.every(v => v.placeId)) q.set("waypoint_place_ids", c.vias.map(v => v.placeId).join("|"));
+  }
+  if (!r.hasToll) q.set("avoid", "tolls");
+  return "https://www.google.com/maps/dir/?" + q.toString();
+}
+function actionsHTML() {
+  const r = view[selected]; if (!r || !lastCtx) return "";
+  return `<div class="panel"><h3>このルートを使う</h3>
+    <a class="act link" href="${esc(buildMapsUrl(r))}" target="_blank" rel="noopener">Googleマップのナビで開く</a>
+    <button type="button" class="act" id="sharego">この条件のURLを共有</button>
+    <p>Googleマップが選ぶ経路は、ここで選んだルートと違うことがあります。${r.hasToll ? "出発地・目的地・経由地は同じです。" : "高速を避ける設定で開きます。"}共有URLにAPIキーは含まれません。受け取った人は、このページを開いて自分のキーを入れると、同じ条件で検索できます。</p></div>`;
+}
+
+/* ---------- 出発時刻・割引 ---------- */
+function departure() {
+  if (radio("when") === "later" && $("depart").value) { const d = new Date($("depart").value); if (!isNaN(d)) return d; }
+  return new Date();
+}
+function apiDeparture() {
+  if (radio("when") === "later") { const d = departure(); if (d.getTime() > Date.now() + 60000) return d.toISOString(); }
+  return null;
+}
+/* 深夜(0〜4時)・休日(土日、軽/普通車)を30%引きとする概算。大都市近郊区間や祝日は考慮しない */
+function discountFor(date, etc, vehRatio) {
+  if (!etc || !$("disc").checked) return { rate: 0, label: "" };
+  if (date.getHours() < 4) return { rate: 0.3, label: "深夜割引(概算)" };
+  if ((date.getDay() === 0 || date.getDay() === 6) && vehRatio <= 1) return { rate: 0.3, label: "休日割引(概算)" };
+  return { rate: 0, label: "" };
+}
+function pad2(n) { return String(n).padStart(2, "0"); }
+function toLocalInput(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+document.querySelectorAll("input[name=when]").forEach(r => r.addEventListener("change", () => {
+  const later = radio("when") === "later";
+  $("depart").hidden = !later;
+  if (later && !$("depart").value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); $("depart").value = toLocalInput(d); }
+  if (raw.length) search();
+}));
+$("depart").addEventListener("change", () => { if (raw.length) search(); });
+$("disc").addEventListener("change", () => refilter());
+
+/* ---------- Routes API ---------- */
+function wpOf(st) {
+  if (st.placeId) return { placeId: st.placeId };
+  if (st.lat !== undefined) return llWp(st.lat, st.lng);
+  return { address: st.text };
+}
+const llWp = (lat, lng) => ({ location: { latLng: { latitude: lat, longitude: lng } } });
+
+async function callRoutes({ origin, destination, avoidTolls, tolls = true, alts = true, intermediates = [] }) {
+  const etc = radio("etc");
+  const body = {
+    origin, destination, travelMode: "DRIVE", routingPreference: "TRAFFIC_AWARE",
+    computeAlternativeRoutes: alts && !intermediates.length, languageCode: "ja-JP", regionCode: "JP", units: "METRIC",
+    routeModifiers: { avoidTolls, vehicleInfo: { emissionType: "GASOLINE" }, ...(etc && tolls ? { tollPasses: [etc] } : {}) }
+  };
+  if (tolls) body.extraComputations = ["TOLLS"];
+  if (intermediates.length) body.intermediates = intermediates;
+  const dep = apiDeparture(); if (dep) body.departureTime = dep;
+  const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY,
+      "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.description,routes.polyline.encodedPolyline,routes.travelAdvisory.tollInfo" },
+    body: JSON.stringify(body)
+  });
+  const j = await r.json();
+  if (!r.ok) { const e = new Error(j.error?.message || "HTTP " + r.status); e.status = r.status; throw e; }
+  return j.routes || [];
+}
+const computeRoutes = avoidTolls => callRoutes({ origin: wpOf(lastCtx.origin), destination: wpOf(lastCtx.dest), avoidTolls, intermediates: lastCtx.vias.map(wpOf) });
+
+function parse(rt) {
+  const toll = rt.travelAdvisory?.tollInfo;
+  let base = 0, unknown = false;
+  if (toll) {
+    const p = (toll.estimatedPrice || []).find(x => x.currencyCode === "JPY");
+    if (p) base = Number(p.units || 0) + (p.nanos || 0) / 1e9; else unknown = true;
+  }
+  return { sec: parseInt(String(rt.duration), 10), dist: rt.distanceMeters, base, unknown, hasToll: !!toll, name: rt.description || "", polys: [rt.polyline.encodedPolyline] };
+}
+const routeKey = r => r.polys.join("|");
+
+/* ---------- 検索 ---------- */
+$("form").addEventListener("submit", e => { e.preventDefault(); search(); });
+document.querySelectorAll("input[name=etc]").forEach(r => r.addEventListener("change", () => { saveSettings(); if (raw.length) search(); }));
+document.querySelectorAll("input[name=veh]").forEach(r => r.addEventListener("change", () => { saveSettings(); refilter(); }));
+
+async function search() {
+  showAlert("");
+  if (!$("origin").value.trim() || !$("dest").value.trim()) return showAlert("出発地と目的地を入力してください。", true);
+  lastCtx = { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
+  $("go").disabled = true; $("go").textContent = "検索中...";
+  $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  try {
+    const [a, b] = await Promise.all([computeRoutes(false), computeRoutes(true)]);
+    const seen = new Set();
+    raw = [...a, ...b].map(parse).filter(r => !seen.has(routeKey(r)) && seen.add(routeKey(r)));
+    if (!raw.length) throw new Error("ルートが見つかりませんでした。");
+    selected = 0; refilter(true);
+    pushHistory(lastCtx);
+    try { history.replaceState(null, "", "#" + buildHash()); } catch {}
+  } catch (e) {
+    raw = []; view = []; $("results").innerHTML = "";
+    clearMap();
+    let m = "検索に失敗しました。" + e.message;
+    if (e.status === 403) m = "Routes APIが使えません。APIキーでRoutes APIが有効か、キーの利用制限を確認してください。";
+    if (e.status === 400) m = "出発地か目的地を特定できませんでした。候補から選び直してください。";
+    if (e.message.includes("ルートが見つかりません")) m = "車で行けるルートが見つかりませんでした。地点を変えて試してください。";
+    showAlert(m);
+  } finally { $("go").disabled = false; $("go").textContent = "ルートを検索"; }
+}
+
+/* 上限・車種・割引の変更は再取得せず手元で並べ替える */
+function refilter(fit) {
+  if (!raw.length) return;
+  const ratio = Number(radio("veh")), limit = Number($("limit").value) || 0;
+  const disc = discountFor(departure(), radio("etc"), ratio);
+  view = raw.map(r => {
+    const price = Math.round(r.base * ratio * (1 - (r.hasToll ? disc.rate : 0)) / 10) * 10;
+    return { ...r, price, within: !r.unknown && price <= limit, discLabel: r.hasToll && !r.unknown ? disc.label : "" };
+  }).sort((x, y) => (y.within - x.within) || (x.sec - y.sec));
+  if (selected >= view.length) selected = 0;
+  render(limit);
+  drawMap(fit === true);
+}
+
+/* 上限を超えるルートに「あと◯円で◯分短縮」を出す */
+function upgradeHint(r, best, cheapest) {
+  if (r.within || r.unknown) return "";
+  if (best) {
+    const save = best.sec - r.sec, extra = r.price - best.price;
+    if (save >= 60 && extra > 0) return `あと<b class="num">${yen(extra)}</b>(上限を${yen(r.price)}に)で<b>${fmtTime(save)}</b>短縮`;
+    return "";
+  }
+  return r === cheapest ? `上限を<b class="num">${yen(r.price)}</b>にすれば使えます` : "";
+}
+
+function render(limit) {
+  const n = view.filter(r => r.within).length;
+  const best = view.find(r => r.within);
+  const cheapest = [...view].filter(r => !r.unknown).sort((a, b) => a.price - b.price)[0];
+  const maxPrice = Math.max(limit, ...view.filter(r => !r.unknown).map(r => r.price), 1);
+  const scale = maxPrice * 1.12;
+  let html = `<div class="summary">上限 <b class="num">${yen(limit)}</b> 以内: <b>${n}本</b> / 全${view.length}本</div>`;
+  if (n === 0) html += `<div class="alert info" style="margin:0 0 12px">上限内のルートがありません。上限を上げるか、下の「乗り降りを調整」を試してください。</div>`;
+  view.forEach((r, i) => {
+    const cls = r.within ? "within" : r.unknown ? "unk" : "over";
+    const tag = r.within ? (r === best ? '<span class="tag">上限内で最速</span>' : '<span class="tag sub">上限内</span>')
+              : r.unknown ? '<span class="tag warn">料金不明</span>' : `<span class="tag ng">${yen(r.price - limit)}超過</span>`;
+    const fee = !r.hasToll ? "高速を使わない" : r.unknown ? "料金を取得できません" : yen(r.price);
+    const fill = r.hasToll && !r.unknown ? Math.min(100, r.price / scale * 100) : 0;
+    const hint = upgradeHint(r, best, cheapest);
+    html += `<div class="cardwrap"><button type="button" class="card ${cls}" data-i="${i}" aria-pressed="${i === selected}" style="margin-bottom:${hint ? 0 : 10}px">
+      <div class="head"><span class="time num">${fmtTime(r.sec)}</span>${tag}${r.ic ? '<span class="tag ic">乗り降り調整</span>' : ""}<span class="meta num">${(r.dist / 1000).toFixed(1)} km</span></div>
+      ${r.name ? `<div class="via">${esc(r.name)}${r.ic ? "" : "経由"}</div>` : ""}
+      <div class="gauge"><div class="gauge-row"><span>高速料金${r.discLabel ? `(${r.discLabel})` : ""}</span><strong class="num">${fee}</strong></div>
+        <div class="track" aria-hidden="true"><div class="fill" style="width:${fill}%"></div><div class="limit-tick" style="left:${limit / scale * 100}%" title="上限"></div></div></div>
+    </button>${hint ? `<div class="hint" style="margin:6px 0 10px"><span>${hint}</span><button type="button" data-set="${r.price}">上限を変更</button></div>` : ""}</div>`;
+  });
+  html += actionsHTML() + chartHTML(limit) + whenHTML(limit) + icHTML();
+  $("results").innerHTML = html;
+  $("results").querySelectorAll(".card").forEach(c => {
+    const i = Number(c.dataset.i);
+    c.onclick = () => { selected = i; render(limit); drawMap(false); };
+    c.onmouseenter = () => { hover = i; drawMap(false, true); };
+    c.onmouseleave = () => { hover = -1; drawMap(false, true); };
+  });
+  $("results").querySelectorAll("button[data-set]").forEach(b => b.onclick = () => setLimit(b.dataset.set));
+  $("results").querySelectorAll(".pt").forEach(p => {
+    const go = () => { selected = Number(p.dataset.i); render(limit); drawMap(false); };
+    p.onclick = go; p.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  });
+  const icb = $("icgo"); if (icb) icb.onclick = optimizeIC;
+  const sg = $("sharego"); if (sg) sg.onclick = shareConditions;
+}
+
+/* ---------- 料金と時間の比較グラフ ---------- */
+function chartHTML(limit) {
+  const pts = view.map((r, i) => ({ r, i })).filter(p => !p.r.unknown);
+  if (pts.length < 2) return "";
+  const W = 380, H = 220, L = 46, R = 16, T = 18, B = 38;
+  const xmax = Math.max(limit, ...pts.map(p => p.r.price), 1000) * 1.1;
+  const ys = pts.map(p => p.r.sec / 60), ymin = Math.min(...ys), ymax = Math.max(...ys);
+  const padY = Math.max(2, (ymax - ymin) * 0.2), y0 = Math.max(0, ymin - padY), y1 = ymax + padY;
+  const X = v => L + v / xmax * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const step = [500, 1000, 2000, 2500, 5000, 10000].find(s => s >= xmax / 4) || 10000;
+  let g = "";
+  for (let v = 0; v <= xmax; v += step) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}" stroke="#e8ecea"/><text x="${X(v)}" y="${H - B + 14}" text-anchor="middle">${v === 0 ? "0" : "¥" + v.toLocaleString("ja-JP")}</text>`;
+  for (let k = 0; k <= 2; k++) { const v = y0 + (y1 - y0) * k / 2; g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e8ecea"/><text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${Math.round(v)}分</text>`; }
+  const sorted = [...pts].sort((a, b) => a.r.price - b.r.price || a.r.sec - b.r.sec);
+  let minSec = Infinity; const front = [];
+  sorted.forEach(p => { if (p.r.sec < minSec) { minSec = p.r.sec; front.push(p); } });
+  const frontPath = front.map((p, k) => `${k ? "L" : "M"}${X(p.r.price)},${Y(p.r.sec / 60)}`).join(" ");
+  const dots = pts.map(p => {
+    const c = p.r.within ? "#0b6b4f" : "#c0392b", on = p.i === selected;
+    return `<circle class="pt" data-i="${p.i}" tabindex="0" role="button" aria-label="${fmtTime(p.r.sec)}、${p.r.hasToll ? yen(p.r.price) : "高速なし"}" cx="${X(p.r.price)}" cy="${Y(p.r.sec / 60)}" r="${on ? 9 : 6.5}" fill="${c}" stroke="${on ? "#1e2a2d" : "#fff"}" stroke-width="${on ? 3 : 2}"/>`;
+  }).join("");
+  return `<div class="panel"><h3>料金と時間の比較</h3>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="各ルートの料金と所要時間の散布図">
+      ${g}
+      <rect x="${L}" y="${T}" width="${Math.max(0, X(limit) - L)}" height="${H - T - B}" fill="#0b6b4f" opacity=".06"/>
+      <line x1="${X(limit)}" x2="${X(limit)}" y1="${T}" y2="${H - B}" stroke="#1e2a2d" stroke-width="2"/><text x="${X(limit)}" y="${T - 5}" text-anchor="middle" style="fill:#1e2a2d;font-weight:bold">上限</text>
+      <path d="${frontPath}" fill="none" stroke="#7d8a86" stroke-dasharray="4 3"/>
+      ${dots}
+      <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">高速料金</text>
+    </svg>
+    <p>左下にあるほど安くて速いルートです。破線は、料金と時間の両方で他に負けないルートを結んでいます。点を押すと選べます。</p></div>`;
+}
+
+/* ---------- 時間帯による料金の目安 ---------- */
+function whenHTML(limit) {
+  const r = view[selected];
+  if (!r || !r.hasToll || r.unknown) return "";
+  const etc = radio("etc"), ratio = Number(radio("veh"));
+  if (!etc) return `<div class="panel"><h3>時間帯による料金の目安</h3><p>現金払いは割引の対象外です。支払い方法でETCかETC2.0を選ぶと、深夜や休日の料金を比べられます。</p></div>`;
+  const full = r.base * ratio;
+  const rows = [["平日の日中", 0], ["深夜(0〜4時に走行)", 0.3], ["土日の日中", ratio <= 1 ? 0.3 : 0]].map(([label, rate]) => {
+    const p = Math.round(full * (1 - rate) / 10) * 10, ok = p <= limit;
+    return `<tr><th scope="row">${label}</th><td class="r num">${yen(p)}</td><td>${ok ? '<span class="ok-mark">上限内</span>' : '<span class="ng-mark">超過</span>'}</td></tr>`;
+  }).join("");
+  return `<div class="panel"><h3>時間帯による料金の目安</h3><table class="when"><tbody>${rows}</tbody></table>
+    <p>選択中のルートで比べた概算です。休日割引は地方部が対象で、大都市近郊の区間や祝日・年末年始は反映していません。</p></div>`;
+}
+
+/* ---------- 高速の乗り降りを調整(実験機能) ---------- */
+const IC_N = 5;
+function icHTML() {
+  if (lastCtx && lastCtx.vias.length) return `<div class="panel"><h3>高速の乗り降りを調整</h3><p>経由地を指定しているときは使えません。経由地を外して検索し直してください。</p></div>`;
+  return `<div class="panel"><h3>高速の乗り降りを調整 <span class="tag ic" style="font-size:11px;color:#fff;padding:1px 7px;border-radius:999px">実験</span></h3>
+    <p>上限を超えるルートでも、高速を一部だけ使うと収まることがあります。選択中のルート沿いにあるICを探し、乗る場所と降りる場所の組み合わせを試します。Routes APIとPlaces APIを約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回呼びます。</p>
+    <button type="button" class="act" id="icgo">組み合わせを探す</button><div id="icmsg" class="foot" style="margin-top:8px"></div></div>`;
+}
+async function pool(tasks, n, tick) {
+  const out = []; let k = 0, done = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (k < tasks.length) { const i = k++; try { out[i] = await tasks[i](); } catch { out[i] = null; } tick(++done); }
+  }));
+  return out;
+}
+async function findICs(path) {
+  const fr = [0.12, 0.3, 0.5, 0.7, 0.88];
+  const found = await Promise.all(fr.map(async f => {
+    const c = path[Math.floor((path.length - 1) * f)];
+    try {
+      const r = await fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY, "X-Goog-FieldMask": "places.id,places.displayName,places.location" },
+        body: JSON.stringify({ textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
+          locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } })
+      });
+      return (await r.json()).places || [];
+    } catch { return []; }
+  }));
+  const map = new Map();
+  found.flat().forEach(p => {
+    const name = p.displayName?.text || "";
+    if (!/(IC|ＩＣ|インターチェンジ|インター)/i.test(name) || /(JCT|ジャンクション|SA|PA|サービスエリア|パーキング|駐車)/i.test(name)) return;
+    map.set(p.id, { id: p.id, name: name.replace(/インターチェンジ/, "IC"), lat: p.location.latitude, lng: p.location.longitude });
+  });
+  const list = [];
+  map.forEach(ic => {
+    let bi = 0, bd = Infinity;
+    path.forEach((pt, i) => { const d = (pt.lat() - ic.lat) ** 2 + ((pt.lng() - ic.lng) * 0.82) ** 2; if (d < bd) { bd = d; bi = i; } });
+    const dist = google.maps.geometry.spherical.computeDistanceBetween(path[bi], new google.maps.LatLng(ic.lat, ic.lng));
+    if (dist < 4000) list.push({ ...ic, idx: bi });
+  });
+  list.sort((a, b) => a.idx - b.idx);
+  if (list.length <= IC_N) return list;
+  return Array.from({ length: IC_N }, (_, k) => list[Math.round(k * (list.length - 1) / (IC_N - 1))]);
+}
+async function optimizeIC() {
+  const target = view[selected]?.hasToll ? view[selected] : view.find(r => r.hasToll && !r.unknown && r.polys.length === 1);
+  const btn = $("icgo"), msg = $("icmsg");
+  if (!target || target.polys.length !== 1) { msg.textContent = "元になる高速ルートがありません。通常のルートを選んでから試してください。"; return; }
+  if (!confirm(`APIを約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回呼びます。続けますか?`)) return;
+  btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
+  try {
+    const ics = await findICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
+    if (ics.length < 2) { msg.textContent = "ルート沿いにICを2か所以上見つけられませんでした。"; return; }
+    const O = wpOf(lastCtx.origin), D = wpOf(lastCtx.dest);
+    const W = ic => llWp(ic.lat, ic.lng), first = rs => (rs && rs[0]) ? parse(rs[0]) : null;
+    const tasks = [], keys = [];
+    ics.forEach((ic, i) => { keys.push(["a", i]); tasks.push(() => callRoutes({ origin: O, destination: W(ic), avoidTolls: true, tolls: false, alts: false }).then(first)); });
+    ics.forEach((ic, j) => { keys.push(["c", j]); tasks.push(() => callRoutes({ origin: W(ic), destination: D, avoidTolls: true, tolls: false, alts: false }).then(first)); });
+    ics.forEach((_, i) => ics.forEach((__, j) => { if (i < j) { keys.push(["b", i, j]); tasks.push(() => callRoutes({ origin: W(ics[i]), destination: W(ics[j]), avoidTolls: false, tolls: true, alts: false }).then(first)); } }));
+    const res = await pool(tasks, 4, d => { msg.textContent = `計算中 ${d} / ${tasks.length}`; });
+    const A = {}, C = {}, B = {};
+    keys.forEach((k, n) => { if (k[0] === "a") A[k[1]] = res[n]; else if (k[0] === "c") C[k[1]] = res[n]; else B[k[1] + "-" + k[2]] = res[n]; });
+    let added = 0; const seen = new Set(raw.map(routeKey));
+    ics.forEach((_, i) => ics.forEach((__, j) => {
+      if (i >= j) return;
+      const a = A[i], b = B[i + "-" + j], c = C[j];
+      if (!a || !b || !c || !b.hasToll || b.unknown || b.base <= 0) return;
+      const item = { sec: a.sec + b.sec + c.sec, dist: a.dist + b.dist + c.dist, base: b.base, unknown: false, hasToll: true, ic: true,
+        icPoints: [ics[i], ics[j]], name: `${ics[i].name}乗り 〜 ${ics[j].name}降り`, polys: [...a.polys, ...b.polys, ...c.polys] };
+      if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
+    }));
+    selected = 0; refilter(true);
+    const m2 = $("icmsg"); if (m2) m2.textContent = added ? `${added}通りを追加しました。` : "有効な組み合わせは見つかりませんでした。";
+  } catch (e) {
+    msg.textContent = "失敗しました。" + e.message;
+  } finally { const b = $("icgo"); if (b) b.disabled = false; }
+}
+
+/* ---------- 地図 ---------- */
+function clearMap() { [...polylines, ...pills, ...endMarkers].forEach(o => o.setMap(null)); polylines = []; pills = []; endMarkers = []; }
+function pillIcon(text, on, ok) {
+  const w = text.length * 11 + 22;
+  const bg = on ? (ok ? "#0b6b4f" : "#c0392b") : "#fff", fg = on ? "#fff" : "#1e2a2d", st = on ? bg : "#9aa5a1";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="28"><rect x="1" y="1" width="${w - 2}" height="26" rx="13" fill="${bg}" stroke="${st}" stroke-width="1.5"/><text x="${w / 2}" y="19" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="${fg}">${text}</text></svg>`;
+  return { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg), anchor: new google.maps.Point(w / 2, 14) };
+}
+function drawMap(fit, keepBounds) {
+  if (!map || !view.length) return;
+  clearMap();
+  const bounds = new google.maps.LatLngBounds();
+  const order = view.map((_, i) => i).sort((a, b) => (a === selected) - (b === selected));
+  order.forEach(i => {
+    const r = view[i];
+    const paths = r.polys.map(p => google.maps.geometry.encoding.decodePath(p)), all = paths.flat();
+    const on = i === selected, hi = i === hover;
+    const color = on ? (r.within ? "#0b6b4f" : r.unknown ? "#b07d00" : "#c0392b") : "#8f9a96";
+    const click = () => { selected = i; render(Number($("limit").value)); drawMap(false); };
+    paths.forEach(path => {
+      const pl = new google.maps.Polyline({ path, map, strokeColor: color, strokeWeight: on ? 8 : hi ? 7 : 5, strokeOpacity: on ? 0.95 : hi ? 0.9 : 0.6, zIndex: on ? 10 : hi ? 5 : 1 });
+      pl.addListener("click", click); polylines.push(pl);
+    });
+    if (!keepBounds) all.forEach(p => bounds.extend(p));
+    const label = `${fmtTime(r.sec)}  ${!r.hasToll ? "高速なし" : r.unknown ? "料金不明" : yen(r.price)}`;
+    const pos = all[Math.floor(all.length * (0.3 + 0.2 * (i % 3)))];
+    const ic = pillIcon(label, on, r.within);
+    const pill = new google.maps.Marker({ position: pos, map, icon: { url: ic.url, anchor: ic.anchor }, zIndex: on ? 100 : 50 });
+    pill.addListener("click", click); pills.push(pill);
+    if (on) {
+      endMarkers.push(new google.maps.Marker({ position: all[0], map, label: { text: "出", color: "#fff", fontWeight: "bold" }, zIndex: 200 }));
+      endMarkers.push(new google.maps.Marker({ position: all[all.length - 1], map, label: { text: "着", color: "#fff", fontWeight: "bold" }, zIndex: 200 }));
+    }
+  });
+  if (fit) {
+    const narrow = window.matchMedia("(max-width: 820px)").matches;
+    map.fitBounds(bounds, narrow ? 40 : { left: 40, right: 40, top: 40, bottom: 40 });
+  }
+}
+
+/* ---------- 通知 ---------- */
+function showAlert(msg, info) {
+  $("alert").innerHTML = msg ? `<div class="alert${info ? " info" : ""}">${esc(msg)}</div>` : "";
+}
+
+renderHistory(); syncAddVia();
+(function () { const hs = readHash(); if (hs) { applyState(hs); pendingSearch = true; } })();
+</script>
+</body>
+</html>
