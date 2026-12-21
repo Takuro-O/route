@@ -264,6 +264,8 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} }
 };
+/* Googleの料金は実際より低く出ることがあるため補正する。東京駅→箱根湯本駅で 2,530円(Google) と 2,690円(ドラぷら) を照合して決めた値 */
+const TOLL_ADJ = 1.065;
 const yen = n => "¥" + n.toLocaleString("ja-JP");
 const fmtTime = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -652,7 +654,7 @@ function refilter(fit) {
   const ratio = Number(radio("veh")), limit = Number($("limit").value) || 0;
   const disc = discountFor(departure(), radio("etc"), ratio);
   view = raw.map(r => {
-    const price = Math.round(r.base * ratio * (1 - (r.hasToll ? disc.rate : 0)) / 10) * 10;
+    const price = Math.round(r.base * TOLL_ADJ * ratio * (1 - (r.hasToll ? disc.rate : 0)) / 10) * 10;
     return { ...r, price, within: !r.unknown && price <= limit, discLabel: r.hasToll && !r.unknown ? disc.label : "" };
   }).sort((x, y) => (y.within - x.within) || (x.sec - y.sec));
   if (selected >= view.length) selected = 0;
@@ -750,7 +752,7 @@ function whenHTML(limit) {
   const r = view[selected];
   if (!r || !r.hasToll || r.unknown) return "";
   const etc = radio("etc"), ratio = Number(radio("veh"));
-  const full = r.base * ratio;
+  const full = r.base * TOLL_ADJ * ratio;
   const rows = [["平日の日中", 0], ["深夜(0〜4時に走行)", 0.3], ["土日の日中", ratio <= 1 ? 0.3 : 0]].map(([label, rate]) => {
     const p = Math.round(full * (1 - rate) / 10) * 10, ok = p <= limit;
     return `<tr><th scope="row">${label}</th><td class="r num">${yen(p)}</td><td>${ok ? '<span class="ok-mark">上限内</span>' : '<span class="ng-mark">超過</span>'}</td></tr>`;
