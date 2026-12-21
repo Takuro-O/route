@@ -156,14 +156,6 @@
   #depart { width: 100%; height: 42px; margin-top: 8px; padding: 0 10px; border: 1px solid #b8c1bd; border-radius: var(--radius); }
 
   /* APIキー */
-  #keydlg { border: 0; border-radius: 14px; padding: 22px; width: min(440px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-  #keydlg::backdrop { background: rgba(30,42,45,.5); }
-  #keydlg h2 { margin: 0 0 8px; font-size: 18px; }
-  #keydlg p, #keydlg li { font-size: 13px; color: var(--muted); }
-  #keydlg input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #b8c1bd; border-radius: var(--radius); margin: 8px 0 14px; }
-  #keydlg .btns { display: flex; gap: 8px; justify-content: flex-end; }
-  #keydlg button { height: 40px; padding: 0 18px; border-radius: 8px; border: 1px solid #b8c1bd; background: #fff; cursor: pointer; }
-  #keydlg button.pri { background: var(--sign); color: #fff; border-color: var(--sign); font-weight: bold; }
 
   @media (max-width: 820px) {
     #app { flex-direction: column-reverse; }
@@ -179,7 +171,6 @@
   <section id="panel" aria-label="検索条件と結果">
     <header class="plate">
       <h1>料金上限ルート</h1>
-      <button id="keybtn" type="button">APIキー</button>
     </header>
 
     <div id="scroll">
@@ -249,15 +240,6 @@
   <div id="map" role="application" aria-label="地図"></div>
 </div>
 
-<dialog id="keydlg">
-  <form method="dialog" id="keyform">
-    <h2>Google Maps APIキー</h2>
-    <p>キーはこのブラウザにだけ保存されます。次の3つのAPIを有効にしてください。</p>
-    <ul><li>Maps JavaScript API</li><li>Routes API</li><li>Places API (New)</li></ul>
-    <input id="apikey" type="password" placeholder="AIza..." aria-label="APIキー" autocomplete="off">
-    <div class="btns"><button type="button" id="keycancel">閉じる</button><button type="submit" class="pri">保存して開始</button></div>
-  </form>
-</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -270,6 +252,8 @@ const fmtTime = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 let lastCtx = null, pendingSearch = false;
+const API = "https://route-proxy.takstore.workers.dev/api";
+const postJSON = (name, body) => fetch(`${API}/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 let KEY = "", map = null, polylines = [], pills = [], endMarkers = [];
 let raw = [];            // APIから取得した結果(料金は普通車基準)
 let view = [];           // 画面用に整形した結果
@@ -314,11 +298,6 @@ $("limitRange").addEventListener("input", e => setLimit(e.target.value));
 syncChips();
 
 /* ---------- APIキー ---------- */
-const dlg = $("keydlg");
-$("keybtn").onclick = () => { $("apikey").value = KEY; dlg.showModal(); };
-$("keycancel").onclick = () => dlg.close();
-$("keyform").addEventListener("submit", () => { const k = $("apikey").value.trim(); if (k) { store.set("gmaps_key", k); loadMaps(k); } });
-
 function loadMaps(k) {
   KEY = k;
   if (window.google && google.maps) { $("go").disabled = false; return; }
@@ -333,13 +312,17 @@ function loadMaps(k) {
   };
   const s = document.createElement("script");
   s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(k)}&libraries=geometry&language=ja&region=JP&callback=initMap`;
-  s.onerror = () => showAlert("地図を読み込めませんでした。APIキーとネットワークを確認してください。");
+  s.onerror = () => showAlert("地図を読み込めませんでした。ネットワークを確認してください。");
   document.head.appendChild(s);
 }
-window.gm_authFailure = () => showAlert("地図のAPIキーが使えません。キーの「ウェブサイトの制限」にこのページのURLが入っているか、Maps JavaScript APIが有効か確認してください。");
-(function boot() {
-  const k = store.get("gmaps_key");
-  if (k) loadMaps(k); else setTimeout(() => dlg.showModal(), 200);
+window.gm_authFailure = () => showAlert("地図を表示できません。しばらくしてからもう一度開いてください。");
+(async function boot() {
+  $("go").disabled = true;
+  try {
+    const r = await fetch(`${API}/config`), j = await r.json();
+    if (!j.mapsKey) throw new Error("no key");
+    loadMaps(j.mapsKey);
+  } catch { $("go").disabled = false; showAlert("サーバーに接続できませんでした。時間をおいて開き直してください。"); }
 })();
 
 /* ---------- 地点の入力(補完・お気に入り・経由地) ---------- */
@@ -397,15 +380,10 @@ function setupAutocomplete(slot) {
     picked[slot] = null; updateStar(slot); clearTimeout(timer);
     const q = input.value.trim();
     if (!q) { shortcuts(); return; }
-    if (!KEY) { close(); return; }
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
-        const r = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY },
-          body: JSON.stringify({ input: q, languageCode: "ja", regionCode: "JP", sessionToken })
-        });
+        const r = await postJSON("autocomplete", { input: q, languageCode: "ja", regionCode: "JP", sessionToken });
         const j = await r.json();
         if (my !== seq) return;
         items = (j.suggestions || []).filter(s => s.placePrediction).map(s => ({ stop: { text: s.placePrediction.text.text, placeId: s.placePrediction.placeId }, label: s.placePrediction.text.text }));
@@ -534,7 +512,7 @@ function actionsHTML() {
   return `<div class="panel"><h3>このルートを使う</h3>
     <a class="act link" href="${esc(buildMapsUrl(r))}" target="_blank" rel="noopener">Googleマップのナビで開く</a>
     <button type="button" class="act" id="sharego">この条件のURLを共有</button>
-    <p>Googleマップが選ぶ経路は、ここで選んだルートと違うことがあります。${r.hasToll ? "出発地・目的地・経由地は同じです。" : "高速を避ける設定で開きます。"}共有URLにAPIキーは含まれません。受け取った人は、このページを開いて自分のキーを入れると、同じ条件で検索できます。</p></div>`;
+    <p>Googleマップが選ぶ経路は、ここで選んだルートと違うことがあります。${r.hasToll ? "出発地・目的地・経由地は同じです。" : "高速を避ける設定で開きます。"}受け取った人は、このURLを開くだけで同じ条件で検索できます。</p></div>`;
 }
 
 /* ---------- 出発時刻・割引 ---------- */
@@ -582,12 +560,7 @@ async function callRoutes({ origin, destination, avoidTolls, tolls = true, alts 
   if (tolls) body.extraComputations = ["TOLLS"];
   if (intermediates.length) body.intermediates = intermediates;
   const dep = apiDeparture(); if (dep) body.departureTime = dep;
-  const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY,
-      "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.description,routes.polyline.encodedPolyline,routes.travelAdvisory.tollInfo" },
-    body: JSON.stringify(body)
-  });
+  const r = await postJSON("routes", body);
   const j = await r.json();
   if (!r.ok) { const e = new Error(j.error?.message || "HTTP " + r.status); e.status = r.status; throw e; }
   return j.routes || [];
@@ -613,7 +586,6 @@ document.querySelectorAll("input[name=veh]").forEach(r => r.addEventListener("ch
 let searching = false;
 async function search() {
   if (searching) return;
-  if (!KEY) { $("apikey").value = ""; dlg.showModal(); return; }
   showAlert("");
   if (!$("origin").value.trim() || !$("dest").value.trim()) return showAlert("出発地と目的地を入力してください。", true);
   lastCtx = { origin: getStop("origin"), dest: getStop("dest"), vias: getVias() };
@@ -631,7 +603,7 @@ async function search() {
     raw = []; view = []; $("results").innerHTML = "";
     clearMap();
     let m = "検索に失敗しました。" + e.message;
-    if (e.status === 429) m = "今日の無料枠の上限に達しました。明日になるとまた使えます。";
+    if (e.status === 429) m = "今日の利用回数の上限に達しました。明日になるとまた使えます。";
     if (e.status === 403) m = "Routes APIが使えません。APIキーでRoutes APIが有効か、キーの利用制限を確認してください。";
     if (e.status === 400) m = "出発地か目的地を特定できませんでした。候補から選び直してください。";
     if (e.message.includes("ルートが見つかりません")) m = "車で行けるルートが見つかりませんでした。地点を変えて試してください。";
@@ -771,12 +743,8 @@ async function findICs(path) {
   const found = await Promise.all(fr.map(async f => {
     const c = path[Math.floor((path.length - 1) * f)];
     try {
-      const r = await fetch("https://places.googleapis.com/v1/places:searchText", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": KEY, "X-Goog-FieldMask": "places.id,places.displayName,places.location" },
-        body: JSON.stringify({ textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
-          locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } })
-      });
+      const r = await postJSON("searchtext", { textQuery: "高速道路 インターチェンジ", languageCode: "ja", regionCode: "JP", maxResultCount: 8,
+        locationBias: { circle: { center: { latitude: c.lat(), longitude: c.lng() }, radius: 15000 } } });
       return (await r.json()).places || [];
     } catch { return []; }
   }));

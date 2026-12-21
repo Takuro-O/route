@@ -36,3 +36,11 @@ APIキーには、利用するAPIの制限と、公開する場合はHTTPリフ�
 - 割引は概算です。大都市近郊区間、祝日、年末年始は反映していません。
 - Googleマップで開いたときの経路は、このアプリで選んだルートと違うことがあります。
 - 検索1回でRoutes APIを2回呼びます。無料枠と料金は、Google Maps Platformの料金表で確認してください。
+
+
+## 公開構成(Cloudflare Worker経由)
+
+- 画面(`index.html`)はGitHub Pagesで配信します。
+- Routes API と Places API は `worker/index.js` のCloudflare Worker(`route-proxy`)経由で呼びます。サーバー用のAPIキーはWorkerのSecret(`GOOGLE_API_KEY`)にだけ置きます。
+- 地図の表示に使うキー(`MAPS_BROWSER_KEY`)は、ウェブサイトの制限をかけたキーをWorkerから渡します。
+- Workerは、許可したサイトからの呼び出しだけを受け付け、IPごとに1日の回数を制限します(検索60回、入力候補300回、IC検索40回)。
