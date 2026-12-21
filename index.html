@@ -681,6 +681,9 @@ function refilter(fit) {
     const price = Math.round(r.base * ratio / 10) * 10;
     return { ...r, price, within: !r.unknown && price <= limit };
   }).sort((x, y) => (y.within - x.within) || (x.sec - y.sec));
+  // 高速を使わないルートは、一番速い1本だけ出す
+  const freeBest = view.find(r => !r.hasToll);
+  view = view.filter(r => r.hasToll || r === freeBest);
   if (selected >= view.length) selected = 0;
   render(limit);
   drawMap(fit === true);
