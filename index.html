@@ -186,6 +186,16 @@
   #resultbar button { flex: none; background: transparent; border: 1px solid rgba(255,255,255,.55); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
   #resultbar #newbtn2 { margin-left: auto; }
   #resultbar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  /* タッチ操作: 押す場所を大きくする */
+  @media (pointer: coarse) {
+    .field .ico { width: 40px; height: 40px; top: 2px; right: 2px; }
+    .field .ico.b { right: 42px; }
+    .field input { padding-right: 86px; }
+    .chip { min-height: 38px; }
+    .linkbtn { min-height: 40px; padding: 8px 0; }
+    .hist summary { min-height: 40px; display: flex; align-items: center; padding: 0; }
+    header.plate button, #resultbar button { min-height: 38px; padding: 6px 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 </style>
 </head>
