@@ -2,8 +2,16 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>料金上限ルート</title>
+<meta name="theme-color" content="#0b6b4f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="料金上限ルート">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&display=swap" rel="stylesheet">
@@ -159,7 +167,7 @@
 
   @media (max-width: 820px) {
     #app { flex-direction: column-reverse; }
-    #panel { width: 100%; height: 58%; border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -6px 16px rgba(30,42,45,.12); }
+    #panel { padding-bottom: env(safe-area-inset-bottom); width: 100%; height: 58%; border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -6px 16px rgba(30,42,45,.12); }
     #map { height: 42%; flex: none; }
   }
   @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
@@ -838,6 +846,7 @@ function showAlert(msg, info) {
   $("alert").innerHTML = msg ? `<div class="alert${info ? " info" : ""}">${esc(msg)}</div>` : "";
 }
 
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 renderHistory(); syncAddVia();
 (function () { const hs = readHash(); if (hs) { applyState(hs); pendingSearch = true; } })();
 </script>
