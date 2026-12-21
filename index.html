@@ -163,7 +163,6 @@
     #map { height: 42%; flex: none; }
   }
   @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
-.fixed{font-weight:700;color:var(--sign)}
 </style>
 </head>
 <body>
@@ -209,12 +208,8 @@
         </div>
 
         <div class="opts">
-          <div class="opt">
-            <span>条件</span>
-            <b class="fixed">普通車・ETC</b>
-            <input type="radio" name="veh" value="1" checked hidden>
-            <input type="radio" name="etc" value="JP_ETC" checked hidden>
-          </div>
+          <input type="radio" name="veh" value="1" checked hidden>
+          <input type="radio" name="etc" value="JP_ETC" checked hidden>
           <div class="opt">
             <span>出発</span>
             <div class="seg" id="when" role="radiogroup" aria-label="出発時刻">
@@ -222,7 +217,7 @@
               <label><input type="radio" name="when" value="later"><span>日時を指定</span></label>
             </div>
             <input id="depart" type="datetime-local" hidden aria-label="出発日時">
-            <label class="chk"><input type="checkbox" id="disc"> ETC割引(休日・深夜)を概算で上乗せして引く</label>
+            <label class="chk"><input type="checkbox" id="disc"> 休日・深夜割引を概算で反映</label>
           </div>
         </div>
 
@@ -231,10 +226,10 @@
 
       <div id="alert" role="alert"></div>
       <div id="results" aria-live="polite">
-        <div class="empty">出発地と目的地を入れて検索すると、<br>上限内のルートが時間の短い順に並びます。</div>
+        <div class="empty">上限内で最速のルートを探します。</div>
       </div>
       <div id="hist"></div>
-      <p class="foot">料金はGoogleによる推定です。割引は概算です。料金は普通車・ETC利用の想定です。実際の料金は各道路会社の案内で確認してください。</p>
+      <p class="foot">料金はGoogleの推定です(普通車・ETC)。実際の料金は道路会社の案内で確認してください。</p>
     </div>
   </section>
   <div id="map" role="application" aria-label="地図"></div>
@@ -512,7 +507,7 @@ function actionsHTML() {
   return `<div class="panel"><h3>このルートを使う</h3>
     <a class="act link" href="${esc(buildMapsUrl(r))}" target="_blank" rel="noopener">Googleマップのナビで開く</a>
     <button type="button" class="act" id="sharego">この条件のURLを共有</button>
-    <p>Googleマップが選ぶ経路は、ここで選んだルートと違うことがあります。${r.hasToll ? "出発地・目的地・経由地は同じです。" : "高速を避ける設定で開きます。"}受け取った人は、このURLを開くだけで同じ条件で検索できます。</p></div>`;
+    <p>Googleマップが選ぶ経路は、ここと違うことがあります。${r.hasToll ? "" : "高速を避ける設定で開きます。"}</p></div>`;
 }
 
 /* ---------- 出発時刻・割引 ---------- */
@@ -705,7 +700,7 @@ function chartHTML(limit) {
       ${dots}
       <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">高速料金</text>
     </svg>
-    <p>左下にあるほど安くて速いルートです。破線は、料金と時間の両方で他に負けないルートを結んでいます。点を押すと選べます。</p></div>`;
+    <p>左下ほど安くて速いルートです。破線は他に負けないルートです。</p></div>`;
 }
 
 /* ---------- 時間帯による料金の目安 ---------- */
@@ -713,14 +708,13 @@ function whenHTML(limit) {
   const r = view[selected];
   if (!r || !r.hasToll || r.unknown) return "";
   const etc = radio("etc"), ratio = Number(radio("veh"));
-  if (!etc) return `<div class="panel"><h3>時間帯による料金の目安</h3><p>この機能はETC利用が前提です。</p></div>`;
   const full = r.base * ratio;
   const rows = [["平日の日中", 0], ["深夜(0〜4時に走行)", 0.3], ["土日の日中", ratio <= 1 ? 0.3 : 0]].map(([label, rate]) => {
     const p = Math.round(full * (1 - rate) / 10) * 10, ok = p <= limit;
     return `<tr><th scope="row">${label}</th><td class="r num">${yen(p)}</td><td>${ok ? '<span class="ok-mark">上限内</span>' : '<span class="ng-mark">超過</span>'}</td></tr>`;
   }).join("");
   return `<div class="panel"><h3>時間帯による料金の目安</h3><table class="when"><tbody>${rows}</tbody></table>
-    <p>選択中のルートで比べた概算です。休日割引は地方部が対象で、大都市近郊の区間や祝日・年末年始は反映していません。</p></div>`;
+    <p>概算です。大都市近郊、祝日、年末年始は対象外です。</p></div>`;
 }
 
 /* ---------- 高速の乗り降りを調整(実験機能) ---------- */
@@ -728,7 +722,7 @@ const IC_N = 5;
 function icHTML() {
   if (lastCtx && lastCtx.vias.length) return `<div class="panel"><h3>高速の乗り降りを調整</h3><p>経由地を指定しているときは使えません。経由地を外して検索し直してください。</p></div>`;
   return `<div class="panel"><h3>高速の乗り降りを調整 <span class="tag ic" style="font-size:11px;color:#fff;padding:1px 7px;border-radius:999px">実験</span></h3>
-    <p>上限を超えるルートでも、高速を一部だけ使うと収まることがあります。選択中のルート沿いにあるICを探し、乗る場所と降りる場所の組み合わせを試します。Routes APIとPlaces APIを約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回呼びます。</p>
+    <p>上限を超えるルートでも、乗るICと降りるICを変えると収まることがあります。</p>
     <button type="button" class="act" id="icgo">組み合わせを探す</button><div id="icmsg" class="foot" style="margin-top:8px"></div></div>`;
 }
 async function pool(tasks, n, tick) {
@@ -769,7 +763,7 @@ async function optimizeIC() {
   const target = view[selected]?.hasToll ? view[selected] : view.find(r => r.hasToll && !r.unknown && r.polys.length === 1);
   const btn = $("icgo"), msg = $("icmsg");
   if (!target || target.polys.length !== 1) { msg.textContent = "元になる高速ルートがありません。通常のルートを選んでから試してください。"; return; }
-  if (!confirm(`APIを約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回呼びます。続けますか?`)) return;
+  if (!confirm(`検索を約${IC_N * 2 + IC_N * (IC_N - 1) / 2 + 5}回行います。続けますか?`)) return;
   btn.disabled = true; msg.textContent = "ルート沿いのICを探しています...";
   try {
     const ics = await findICs(google.maps.geometry.encoding.decodePath(target.polys[0]));
