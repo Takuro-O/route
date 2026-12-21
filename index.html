@@ -776,6 +776,7 @@ async function loadICs() {
   return icDB;
 }
 // ルート沿い(約1.5km以内)のIC一覧。出典: 国土数値情報(高速道路時系列データ)
+(window.requestIdleCallback || (f => setTimeout(f, 3000)))(() => { loadICs().catch(() => { icDB = null; }); });
 async function findExitICs(path) {
   const db = await loadICs();
   const lat0 = path[0].lat() * Math.PI / 180, kx = 111320 * Math.cos(lat0), ky = 110574;
