@@ -815,7 +815,7 @@ async function suggestIC() {
         icPoint: x.ic, name: `${x.ic.name}で降りる`, polys: [...x.a.polys, ...x.b.polys] };
       if (!seen.has(routeKey(item))) { seen.add(routeKey(item)); raw.push(item); added++; }
     });
-    icState = { tried: !quota || added > 0, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
+    icState = { tried: true, msg: added ? "" : quota ? "今日の利用回数の上限に達しました。明日になるとまた使えます。" : "条件に合うルートは見つかりませんでした。" };
     selected = 0; refilter(true);
   } catch (e) {
     icState = { tried: true, msg: "失敗しました。" + e.message }; render(Number($("limit").value));
