@@ -5,18 +5,11 @@ const GOOGLE = {
     url: "https://routes.googleapis.com/directions/v2:computeRoutes",
     mask: "routes.duration,routes.distanceMeters,routes.description,routes.polyline.encodedPolyline,routes.travelAdvisory.tollInfo",
     daily: 60,          // 1人あたり1日(1検索=2回)
-    cache: 3600,        // 同じ検索は1時間(「今すぐ」は30分区切り)使い回す
   },
   autocomplete: {
     url: "https://places.googleapis.com/v1/places:autocomplete",
     mask: null,
     daily: 300,
-  },
-  searchtext: {
-    url: "https://places.googleapis.com/v1/places:searchText",
-    mask: "places.id,places.displayName,places.location",
-    daily: 30,
-    cache: 2592000,     // ICの場所は変わらないので30日
   },
 };
 const MAX_BODY = 8000;
@@ -75,18 +68,6 @@ export default {
     if (text.length > MAX_BODY) return json({ error: { message: "too large" } }, 413, origin);
     try { JSON.parse(text); } catch { return json({ error: { message: "bad json" } }, 400, origin); }
 
-    // 保存済みの結果があれば、Googleを呼ばずに返す(回数にも数えない)
-    let cacheKey = null;
-    if (target.cache) {
-      const jst = new Date(Date.now() + 9 * 3600e3);
-      const slot = jst.toISOString().slice(0, 13) + (jst.getUTCMinutes() < 30 ? "a" : "b");
-      const norm = JSON.stringify(JSON.parse(text));
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${path}|${path === "routes" ? slot : ""}|${norm}`));
-      cacheKey = "c:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
-      const hit = await env.LIMITS.get(cacheKey);
-      if (hit) { ctx.waitUntil(record(env, path, "hit")); return new Response(hit, { status: 200, headers: { "Content-Type": "application/json", "X-Cache": "HIT", ...cors(origin) } }); }
-    }
-
     // 1人(IP)あたり・1日あたりの回数制限(日本時間の日付で区切る)
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const day = jstDay();
@@ -100,7 +81,6 @@ export default {
     const res = await fetch(target.url, { method: "POST", headers, body: text });
     const out = await res.text();
     ctx.waitUntil(record(env, path, res.ok ? "miss" : "err" + res.status));
-    if (cacheKey && res.ok && out.length < 20e6) await env.LIMITS.put(cacheKey, out, { expirationTtl: target.cache });
-    return new Response(out, { status: res.status, headers: { "Content-Type": "application/json", "X-Cache": "MISS", ...cors(origin) } });
+    return new Response(out, { status: res.status, headers: { "Content-Type": "application/json", ...cors(origin) } });
   },
 };
